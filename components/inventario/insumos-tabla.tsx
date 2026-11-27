@@ -12,6 +12,11 @@ import { EditIconButton } from "@/components/ui/edit-icon-button";
 import { useToast } from "@/components/ui/toast";
 import { formatColon } from "@/lib/utils";
 import {
+  formatUnidadesEstimadas,
+  platillosEstimados,
+  unidadesEstimadas,
+} from "@/lib/inventario/peso-promedio";
+import {
   actualizarStockInsumo,
   eliminarInsumo,
 } from "@/actions/inventario.actions";
@@ -26,7 +31,9 @@ export type InsumoRow = {
   costo_unitario_promedio: number;
   unidad: string;
   unidad_medida_id: string;
+  peso_promedio_g: number | null;
   en_menu: boolean;
+  recetas: { productoNombre: string; unidadesPorPlato: number }[];
 };
 
 export type UnidadMedidaOpcion = {
@@ -59,6 +66,28 @@ function normalizar(texto: string): string {
     .trim();
 }
 
+function textoAlcance(insumo: InsumoRow): string | null {
+  if (!insumo.peso_promedio_g || insumo.recetas.length === 0) return null;
+  const alcances = insumo.recetas
+    .map((r) => {
+      const n = platillosEstimados(
+        insumo.stock_actual,
+        r.unidadesPorPlato,
+        insumo.peso_promedio_g
+      );
+      return n === null
+        ? null
+        : { nombre: r.productoNombre, n, u: r.unidadesPorPlato };
+    })
+    .filter((x): x is { nombre: string; n: number; u: number } => x !== null)
+    .sort((a, b) => a.n - b.n);
+  if (alcances.length === 0) return null;
+  const top = alcances.slice(0, 2);
+  return top
+    .map((a) => `~${a.n}× ${a.nombre} (${a.u} u)`)
+    .join(" · ");
+}
+
 export function InsumosTabla({
   insumos,
   unidades,
@@ -73,6 +102,7 @@ export function InsumosTabla({
   const [stockDraft, setStockDraft] = useState("");
   const [minimoDraft, setMinimoDraft] = useState("");
   const [unidadDraft, setUnidadDraft] = useState("");
+  const [pesoDraft, setPesoDraft] = useState("");
   const [busqueda, setBusqueda] = useState("");
 
   const ordenados = useMemo(() => {
@@ -81,10 +111,10 @@ export function InsumosTabla({
       .filter((i) => termino === "" || normalizar(i.nombre).includes(termino))
       .sort((a, b) => {
         const pa = prioridad(
-          nivelAlerta(Number(a.stock_actual), Number(a.stock_minimo)),
+          nivelAlerta(Number(a.stock_actual), Number(a.stock_minimo))
         );
         const pb = prioridad(
-          nivelAlerta(Number(b.stock_actual), Number(b.stock_minimo)),
+          nivelAlerta(Number(b.stock_actual), Number(b.stock_minimo))
         );
         if (pa !== pb) return pa - pb;
         return a.nombre.localeCompare(b.nombre, "es");
@@ -114,6 +144,11 @@ export function InsumosTabla({
     setStockDraft(String(insumo.stock_actual));
     setMinimoDraft(String(insumo.stock_minimo));
     setUnidadDraft(insumo.unidad_medida_id);
+    setPesoDraft(
+      insumo.peso_promedio_g === null || insumo.peso_promedio_g === undefined
+        ? ""
+        : String(insumo.peso_promedio_g)
+    );
   }
 
   function cancelarEdicion() {
@@ -121,6 +156,7 @@ export function InsumosTabla({
     setStockDraft("");
     setMinimoDraft("");
     setUnidadDraft("");
+    setPesoDraft("");
   }
 
   function guardarEdicion(insumo: InsumoRow) {
@@ -140,22 +176,60 @@ export function InsumosTabla({
       return;
     }
 
-    const unidadNueva = unidades.find((u) => u.id === unidadDraft);
-    const abreviaturaNueva = unidadNueva?.abreviatura ?? insumo.unidad;
+    let unidadIdFinal = unidadDraft;
+    let unidadNueva = unidades.find((u) => u.id === unidadIdFinal);
+    let abreviaturaNueva = unidadNueva?.abreviatura ?? insumo.unidad;
+    let stockEnGramos = (abreviaturaNueva || "").toLowerCase() === "g";
+
+    let pesoPromedio: number | null = null;
+    if (pesoDraft.trim() !== "") {
+      pesoPromedio = Number(pesoDraft);
+      if (!Number.isFinite(pesoPromedio) || pesoPromedio <= 0) {
+        toast("El peso promedio debe ser mayor a 0", "peligro");
+        return;
+      }
+      if (!stockEnGramos) {
+        const unidadG = unidades.find((u) => u.abreviatura.toLowerCase() === "g");
+        if (!unidadG) {
+          toast("No existe la unidad gramo (g) en el catálogo", "peligro");
+          return;
+        }
+        if (
+          !window.confirm(
+            `El peso promedio requiere stock en gramos. ¿Cambiar la unidad de "${abreviaturaNueva}" a "g" y guardar ${pesoPromedio} g/u?`
+          )
+        ) {
+          return;
+        }
+        unidadIdFinal = unidadG.id;
+        unidadNueva = unidadG;
+        abreviaturaNueva = "g";
+        stockEnGramos = true;
+        setUnidadDraft(unidadG.id);
+      }
+    }
+
     const cambios: string[] = [];
 
-    if (unidadDraft !== insumo.unidad_medida_id) {
+    if (unidadIdFinal !== insumo.unidad_medida_id) {
       cambios.push(
-        `La unidad pasará de "${insumo.unidad || "sin unidad"}" a "${abreviaturaNueva}". Revisa que las recetas y el stock sigan teniendo sentido con la nueva unidad.`,
+        `La unidad pasará de "${insumo.unidad || "sin unidad"}" a "${abreviaturaNueva}".`
+      );
+    }
+
+    const pesoAntes = insumo.peso_promedio_g;
+    if (pesoPromedio !== pesoAntes) {
+      cambios.push(
+        `Peso promedio: ${pesoAntes ?? "—"} g/u → ${pesoPromedio ?? "—"} g/u.`
       );
     }
 
     const diferencia = stock - Number(insumo.stock_actual);
     if (diferencia !== 0) {
       cambios.push(
-        `El stock pasará de ${insumo.stock_actual} a ${stock} ${abreviaturaNueva} (${
+        `Conteo físico: sistema ${insumo.stock_actual} ${abreviaturaNueva} → báscula ${stock} ${abreviaturaNueva} (${
           diferencia > 0 ? "+" : ""
-        }${Number(diferencia.toFixed(3))}).`,
+        }${Number(diferencia.toFixed(3))}). Quedará registrado en el historial.`
       );
     }
 
@@ -166,12 +240,19 @@ export function InsumosTabla({
       return;
     }
 
+    const notaAjuste =
+      diferencia !== 0
+        ? `Conteo físico: sistema ${insumo.stock_actual} ${insumo.unidad || abreviaturaNueva} → báscula ${stock} ${abreviaturaNueva}`
+        : null;
+
     startTransition(async () => {
       const result = await actualizarStockInsumo({
         insumoId: insumo.id,
         stockActual: stock,
         stockMinimo: minimo,
-        unidadMedidaId: unidadDraft,
+        unidadMedidaId: unidadIdFinal,
+        pesoPromedioG: pesoPromedio,
+        notaAjuste,
       });
       if (!result.ok) {
         toast(result.error, "peligro");
@@ -186,7 +267,7 @@ export function InsumosTabla({
   function eliminar(insumo: InsumoRow) {
     if (
       !window.confirm(
-        `¿Eliminar "${insumo.nombre}"? Esta acción no se puede deshacer.`,
+        `¿Eliminar "${insumo.nombre}"? Esta acción no se puede deshacer.`
       )
     ) {
       return;
@@ -206,7 +287,7 @@ export function InsumosTabla({
   function publicarEnMenu(insumo: InsumoRow) {
     const raw = window.prompt(
       `Precio de venta para "${insumo.nombre}" en el menú (₡):`,
-      "1200",
+      "1200"
     );
     if (raw === null) return;
     const precio = Number(String(raw).replace(/,/g, "").trim());
@@ -216,7 +297,7 @@ export function InsumosTabla({
     }
     if (
       !window.confirm(
-        `Se agregará "${insumo.nombre}" al menú en la categoría Gaseosas a ${formatColon(precio)} y se creará la receta 1 ${insumo.unidad || "u"} = 1 venta. ¿Continuar?`,
+        `Se agregará "${insumo.nombre}" al menú en la categoría Gaseosas a ${formatColon(precio)} y se creará la receta 1 ${insumo.unidad || "u"} = 1 venta. ¿Continuar?`
       )
     ) {
       return;
@@ -236,7 +317,7 @@ export function InsumosTabla({
         result.creado
           ? `"${insumo.nombre}" agregado al menú`
           : `"${insumo.nombre}" actualizado en el menú`,
-        "exito",
+        "exito"
       );
       router.refresh();
     });
@@ -301,8 +382,8 @@ export function InsumosTabla({
           </div>
         ) : (
           <p className="text-sm text-sumi-700">
-            Sin alertas de stock. Define mínimos mayores a 0 en cada insumo para
-            avisos anticipados.
+            Sin alertas de stock. Define mínimos mayores a 0 en cada insumo para avisos
+            anticipados. Para camarones y similares: stock en g + peso promedio g/u.
           </p>
         )}
 
@@ -313,11 +394,12 @@ export function InsumosTabla({
                 <th className="px-4 py-2">Insumo</th>
                 <th className="px-4 py-2">Unidad</th>
                 <th className="px-4 py-2">Stock actual</th>
+                <th className="px-4 py-2">Peso prom.</th>
                 <th className="px-4 py-2">Stock mínimo</th>
                 <th className="px-4 py-2">Costo promedio</th>
-              <th className="px-4 py-2">Alerta</th>
-              <th className="px-4 py-2">Menú</th>
-              <th className="px-4 py-2">Acciones</th>
+                <th className="px-4 py-2">Alerta</th>
+                <th className="px-4 py-2">Menú</th>
+                <th className="px-4 py-2">Acciones</th>
               </tr>
             </thead>
             <tbody>
@@ -326,7 +408,10 @@ export function InsumosTabla({
                 const minimo = Number(insumo.stock_minimo);
                 const nivel = nivelAlerta(stock, minimo);
                 const editando = editandoId === insumo.id;
-
+                const uEst = formatUnidadesEstimadas(
+                  unidadesEstimadas(stock, insumo.peso_promedio_g)
+                );
+                const alcance = textoAlcance(insumo);
                 return (
                   <tr
                     key={insumo.id}
@@ -334,10 +419,17 @@ export function InsumosTabla({
                       "border-b border-washi-200",
                       nivel === "negativo" && "bg-vermillion/10",
                       nivel === "sin_stock" && "bg-vermillion/5",
-                      nivel === "reabastecer" && "bg-gold/10",
+                      nivel === "reabastecer" && "bg-gold/10"
                     )}
                   >
-                    <td className="px-4 py-2 font-medium">{insumo.nombre}</td>
+                    <td className="px-4 py-2 font-medium">
+                      <div>{insumo.nombre}</div>
+                      {alcance ? (
+                        <p className="mt-0.5 text-[11px] font-normal text-sumi-600">
+                          Alcanza: {alcance}
+                        </p>
+                      ) : null}
+                    </td>
                     <td className="px-4 py-2">
                       {editando ? (
                         <Select
@@ -367,14 +459,40 @@ export function InsumosTabla({
                           step="0.001"
                           value={stockDraft}
                           onChange={(e) => setStockDraft(e.target.value)}
-                          placeholder="Stock actual"
+                          placeholder="Peso báscula"
                           className="w-28"
                           autoFocus
                         />
                       ) : (
-                        <>
-                          {stock} {insumo.unidad}
-                        </>
+                        <div>
+                          <div>
+                            {stock} {insumo.unidad}
+                          </div>
+                          {uEst ? (
+                            <div className="text-[11px] text-sumi-600">{uEst}</div>
+                          ) : null}
+                        </div>
+                      )}
+                    </td>
+                    <td className="px-4 py-2">
+                      {editando ? (
+                        <Input
+                          type="number"
+                          min={0.001}
+                          step="0.001"
+                          value={pesoDraft}
+                          onChange={(e) => setPesoDraft(e.target.value)}
+                          placeholder="Ej. 5"
+                          className="w-24"
+                          title="Gramos por cada unidad de conteo (editable)"
+                          aria-label={`Peso promedio de ${insumo.nombre}`}
+                        />
+                      ) : insumo.peso_promedio_g ? (
+                        <span className="tabular-nums">
+                          {insumo.peso_promedio_g} g/u
+                        </span>
+                      ) : (
+                        <span className="text-xs text-sumi-600">—</span>
                       )}
                     </td>
                     <td className="px-4 py-2">

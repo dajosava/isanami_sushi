@@ -9,11 +9,20 @@ import { Select } from "@/components/ui/select";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useToast } from "@/components/ui/toast";
 import { guardarRecetaLineas } from "@/actions/admin.actions";
+import { gramosDesdeUnidades } from "@/lib/inventario/peso-promedio";
 
 interface Option {
   id: string;
   nombre: string;
 }
+
+export type UnidadOpcion = Option & {
+  abreviatura: string;
+};
+
+export type InsumoOpcion = Option & {
+  peso_promedio_g: number | null;
+};
 
 export type RecetaLineaExistente = {
   insumoId: string;
@@ -36,7 +45,7 @@ function claveLinea() {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-function nuevaLinea(unidades: Option[]): LineaReceta {
+function nuevaLinea(unidades: UnidadOpcion[]): LineaReceta {
   return {
     key: claveLinea(),
     insumoId: "",
@@ -47,7 +56,7 @@ function nuevaLinea(unidades: Option[]): LineaReceta {
 
 function lineasDesdeReceta(
   recetas: RecetaLineaExistente[],
-  unidades: Option[]
+  unidades: UnidadOpcion[]
 ): LineaReceta[] {
   if (!recetas.length) return [nuevaLinea(unidades)];
   return recetas.map((r) => ({
@@ -58,6 +67,25 @@ function lineasDesdeReceta(
   }));
 }
 
+function hintConversion(
+  linea: LineaReceta,
+  insumos: InsumoOpcion[],
+  unidades: UnidadOpcion[]
+): string | null {
+  const insumo = insumos.find((i) => i.id === linea.insumoId);
+  const unidad = unidades.find((u) => u.id === linea.unidadId);
+  if (!insumo?.peso_promedio_g || (unidad?.abreviatura ?? "").toLowerCase() !== "u") {
+    return null;
+  }
+  const cant = Number(linea.cantidad);
+  if (!(cant > 0)) {
+    return `Usa unidades (u). 1 u = ${insumo.peso_promedio_g} g de stock.`;
+  }
+  const g = gramosDesdeUnidades(cant, insumo.peso_promedio_g);
+  if (g === null) return null;
+  return `${cant} u × ${insumo.peso_promedio_g} g = ${Number(g.toFixed(3))} g por plato`;
+}
+
 export function RecetaForm({
   productos,
   insumos,
@@ -65,14 +93,15 @@ export function RecetaForm({
   productoInicialId,
 }: {
   productos: ProductoConReceta[];
-  insumos: Option[];
-  unidades: Option[];
-  /** Si se pasa (p. ej. al hacer clic en una tarjeta), carga esa receta. */
+  insumos: InsumoOpcion[];
+  unidades: UnidadOpcion[];
   productoInicialId?: string | null;
 }) {
   const router = useRouter();
   const { toast } = useToast();
   const [pending, startTransition] = useTransition();
+
+  const unidadU = unidades.find((u) => u.abreviatura.toLowerCase() === "u");
 
   const inicial = productoInicialId
     ? productos.find((p) => p.id === productoInicialId)
@@ -93,7 +122,19 @@ export function RecetaForm({
   }
 
   function actualizarLinea(key: string, patch: Partial<LineaReceta>) {
-    setLineas((prev) => prev.map((l) => (l.key === key ? { ...l, ...patch } : l)));
+    setLineas((prev) =>
+      prev.map((l) => {
+        if (l.key !== key) return l;
+        const next = { ...l, ...patch };
+        if (patch.insumoId) {
+          const insumo = insumos.find((i) => i.id === patch.insumoId);
+          if (insumo?.peso_promedio_g && unidadU) {
+            next.unidadId = unidadU.id;
+          }
+        }
+        return next;
+      })
+    );
   }
 
   function agregarLinea() {
@@ -187,76 +228,89 @@ export function RecetaForm({
 
           <div className="space-y-3">
             <p className="text-sm font-medium text-sumi-800">Ingredientes</p>
-            {lineas.map((linea, idx) => (
-              <div
-                key={linea.key}
-                className="grid gap-2 rounded-md border border-washi-200 bg-washi-50/40 p-3 sm:grid-cols-[1fr_7rem_9rem_auto]"
-              >
-                <div className="space-y-1">
-                  <label className="block text-xs font-medium text-sumi-700">
-                    Insumo {idx + 1}
-                  </label>
-                  <Select
-                    value={linea.insumoId}
-                    onChange={(e) => actualizarLinea(linea.key, { insumoId: e.target.value })}
-                    required={idx === 0}
-                    aria-label={`Insumo ${idx + 1}`}
-                  >
-                    <option value="" disabled>
-                      Selecciona un insumo
-                    </option>
-                    {insumos.map((i) => (
-                      <option key={i.id} value={i.id}>
-                        {i.nombre}
-                      </option>
-                    ))}
-                  </Select>
+            {lineas.map((linea, idx) => {
+              const hint = hintConversion(linea, insumos, unidades);
+              return (
+                <div
+                  key={linea.key}
+                  className="space-y-2 rounded-md border border-washi-200 bg-washi-50/40 p-3"
+                >
+                  <div className="grid gap-2 sm:grid-cols-[1fr_7rem_9rem_auto]">
+                    <div className="space-y-1">
+                      <label className="block text-xs font-medium text-sumi-700">
+                        Insumo {idx + 1}
+                      </label>
+                      <Select
+                        value={linea.insumoId}
+                        onChange={(e) =>
+                          actualizarLinea(linea.key, { insumoId: e.target.value })
+                        }
+                        required={idx === 0}
+                        aria-label={`Insumo ${idx + 1}`}
+                      >
+                        <option value="" disabled>
+                          Selecciona un insumo
+                        </option>
+                        {insumos.map((i) => (
+                          <option key={i.id} value={i.id}>
+                            {i.nombre}
+                            {i.peso_promedio_g ? ` (${i.peso_promedio_g} g/u)` : ""}
+                          </option>
+                        ))}
+                      </Select>
+                    </div>
+                    <div className="space-y-1">
+                      <label className="block text-xs font-medium text-sumi-700">Cantidad</label>
+                      <Input
+                        type="number"
+                        step="0.001"
+                        min="0.001"
+                        placeholder="Ej. 10"
+                        value={linea.cantidad}
+                        onChange={(e) =>
+                          actualizarLinea(linea.key, { cantidad: e.target.value })
+                        }
+                        required
+                        aria-label={`Cantidad ${idx + 1}`}
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="block text-xs font-medium text-sumi-700">Unidad</label>
+                      <Select
+                        value={linea.unidadId}
+                        onChange={(e) =>
+                          actualizarLinea(linea.key, { unidadId: e.target.value })
+                        }
+                        required
+                        aria-label={`Unidad ${idx + 1}`}
+                      >
+                        <option value="" disabled>
+                          Unidad
+                        </option>
+                        {unidades.map((u) => (
+                          <option key={u.id} value={u.id}>
+                            {u.nombre} ({u.abreviatura})
+                          </option>
+                        ))}
+                      </Select>
+                    </div>
+                    <div className="flex items-end">
+                      <button
+                        type="button"
+                        className="inline-flex h-10 w-10 items-center justify-center rounded-md text-umeboshi-500 transition hover:bg-umeboshi-500/10 disabled:opacity-40"
+                        onClick={() => quitarLinea(linea.key)}
+                        disabled={lineas.length <= 1 || pending}
+                        aria-label={`Quitar ingrediente ${idx + 1}`}
+                        title="Quitar línea"
+                      >
+                        <Trash2 size={16} />
+                      </button>
+                    </div>
+                  </div>
+                  {hint ? <p className="text-xs text-sumi-600">{hint}</p> : null}
                 </div>
-                <div className="space-y-1">
-                  <label className="block text-xs font-medium text-sumi-700">Cantidad</label>
-                  <Input
-                    type="number"
-                    step="0.001"
-                    min="0.001"
-                    placeholder="Ej. 0.050"
-                    value={linea.cantidad}
-                    onChange={(e) => actualizarLinea(linea.key, { cantidad: e.target.value })}
-                    required
-                    aria-label={`Cantidad ${idx + 1}`}
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="block text-xs font-medium text-sumi-700">Unidad</label>
-                  <Select
-                    value={linea.unidadId}
-                    onChange={(e) => actualizarLinea(linea.key, { unidadId: e.target.value })}
-                    required
-                    aria-label={`Unidad ${idx + 1}`}
-                  >
-                    <option value="" disabled>
-                      Unidad
-                    </option>
-                    {unidades.map((u) => (
-                      <option key={u.id} value={u.id}>
-                        {u.nombre}
-                      </option>
-                    ))}
-                  </Select>
-                </div>
-                <div className="flex items-end">
-                  <button
-                    type="button"
-                    className="inline-flex h-10 w-10 items-center justify-center rounded-md text-umeboshi-500 transition hover:bg-umeboshi-500/10 disabled:opacity-40"
-                    onClick={() => quitarLinea(linea.key)}
-                    disabled={lineas.length <= 1 || pending}
-                    aria-label={`Quitar ingrediente ${idx + 1}`}
-                    title="Quitar línea"
-                  >
-                    <Trash2 size={16} />
-                  </button>
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
 
           <div className="flex flex-wrap gap-2">
@@ -280,7 +334,8 @@ export function RecetaForm({
             </p>
           ) : (
             <p className="text-xs text-sumi-600">
-              Al guardar se reemplaza toda la receta del plato con las líneas que veas aquí.
+              Si el insumo tiene peso promedio (g/u), usa unidad &quot;unidad (u)&quot;: el sistema
+              descuenta gramos al cobrar. Al guardar se reemplaza toda la receta del plato.
             </p>
           )}
         </form>

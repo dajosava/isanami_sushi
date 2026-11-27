@@ -285,6 +285,8 @@ export async function guardarInsumo(input: {
   stock_minimo: number;
   stock_actual?: number;
   costo_unitario_promedio?: number;
+  /** Gramos por 1 unidad de conteo (u). Null = sin conversión. */
+  peso_promedio_g?: number | null;
 }) {
   const supabase = createClient();
   const { data: userData } = await supabase.auth.getUser();
@@ -311,6 +313,14 @@ export async function guardarInsumo(input: {
     };
   }
 
+  let pesoPromedio: number | null = null;
+  if (input.peso_promedio_g !== undefined && input.peso_promedio_g !== null) {
+    if (!Number.isFinite(input.peso_promedio_g) || input.peso_promedio_g <= 0) {
+      return { ok: false as const, error: "El peso promedio debe ser mayor a 0" };
+    }
+    pesoPromedio = input.peso_promedio_g;
+  }
+
   if (input.id) {
     const { error } = await supabase
       .from("insumos")
@@ -318,6 +328,7 @@ export async function guardarInsumo(input: {
         nombre,
         unidad_medida_id: input.unidad_medida_id,
         stock_minimo: input.stock_minimo,
+        peso_promedio_g: pesoPromedio,
       })
       .eq("id", input.id);
     if (error) return { ok: false as const, error: error.message };
@@ -328,11 +339,13 @@ export async function guardarInsumo(input: {
       stock_minimo: input.stock_minimo,
       stock_actual: input.stock_actual ?? 0,
       costo_unitario_promedio: input.costo_unitario_promedio ?? 0,
+      peso_promedio_g: pesoPromedio,
     });
     if (error) return { ok: false as const, error: error.message };
   }
 
   revalidatePath("/inventario/insumos");
+  revalidatePath("/inventario/recetas");
   return { ok: true as const };
 }
 

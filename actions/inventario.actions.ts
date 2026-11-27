@@ -279,6 +279,10 @@ export async function actualizarStockInsumo(input: {
   stockActual: number;
   stockMinimo: number;
   unidadMedidaId: string;
+  /** Gramos por unidad de conteo; null limpia el promedio. */
+  pesoPromedioG?: number | null;
+  /** Nota del movimiento (conteo físico). */
+  notaAjuste?: string | null;
 }) {
   if (!Number.isFinite(input.stockActual) || input.stockActual < 0) {
     return { ok: false as const, error: "El stock actual no es válido" };
@@ -290,10 +294,25 @@ export async function actualizarStockInsumo(input: {
     return { ok: false as const, error: "Selecciona una unidad de medida" };
   }
 
+  let pesoPromedio: number | null | undefined = input.pesoPromedioG;
+  if (pesoPromedio !== undefined && pesoPromedio !== null) {
+    if (!Number.isFinite(pesoPromedio) || pesoPromedio <= 0) {
+      return { ok: false as const, error: "El peso promedio debe ser mayor a 0" };
+    }
+  }
+
   const supabase = createClient();
+  const patch: {
+    unidad_medida_id: string;
+    peso_promedio_g?: number | null;
+  } = { unidad_medida_id: input.unidadMedidaId };
+  if (pesoPromedio !== undefined) {
+    patch.peso_promedio_g = pesoPromedio;
+  }
+
   const { error: errorUnidad } = await supabase
     .from("insumos")
-    .update({ unidad_medida_id: input.unidadMedidaId })
+    .update(patch)
     .eq("id", input.insumoId);
 
   if (errorUnidad) return { ok: false as const, error: errorUnidad.message };
@@ -302,11 +321,13 @@ export async function actualizarStockInsumo(input: {
     p_insumo_id: input.insumoId,
     p_stock_nuevo: input.stockActual,
     p_stock_minimo: input.stockMinimo,
+    p_nota: input.notaAjuste?.trim() || null,
   });
 
   if (error) return { ok: false as const, error: error.message };
 
   revalidatePath("/inventario/insumos");
+  revalidatePath("/inventario/recetas");
   return { ok: true as const };
 }
 

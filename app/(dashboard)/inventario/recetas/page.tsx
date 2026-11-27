@@ -3,6 +3,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { RecetaForm } from "@/components/inventario/receta-form";
 import { one } from "@/lib/relations";
+import { gramosDesdeUnidades } from "@/lib/inventario/peso-promedio";
 import Link from "next/link";
 import { clsx } from "clsx";
 
@@ -16,12 +17,15 @@ export default async function RecetasPage({
     supabase
       .from("productos")
       .select(
-        "id, nombre, recetas(cantidad_requerida, insumo_id, unidad_medida_id, insumos(nombre, unidades_medida(abreviatura)))"
+        "id, nombre, recetas(cantidad_requerida, insumo_id, unidad_medida_id, unidades_medida(abreviatura), insumos(nombre, peso_promedio_g, unidades_medida(abreviatura)))"
       )
       .eq("activo", true)
       .order("nombre"),
-    supabase.from("insumos").select("id, nombre").order("nombre"),
-    supabase.from("unidades_medida").select("id, nombre").order("nombre"),
+    supabase
+      .from("insumos")
+      .select("id, nombre, peso_promedio_g")
+      .order("nombre"),
+    supabase.from("unidades_medida").select("id, nombre, abreviatura").order("nombre"),
   ]);
 
   const lista = [...(productos ?? [])].sort((a, b) => {
@@ -41,6 +45,15 @@ export default async function RecetasPage({
       cantidad: Number(r.cantidad_requerida ?? 0),
       unidadId: (r.unidad_medida_id as string) ?? "",
     })),
+  }));
+
+  const insumosForm = (insumos ?? []).map((i) => ({
+    id: i.id as string,
+    nombre: i.nombre as string,
+    peso_promedio_g:
+      i.peso_promedio_g === null || i.peso_promedio_g === undefined
+        ? null
+        : Number(i.peso_promedio_g),
   }));
 
   return (
@@ -74,7 +87,7 @@ export default async function RecetasPage({
       <RecetaForm
         key={searchParams?.editar ?? "nueva"}
         productos={productosForm}
-        insumos={insumos ?? []}
+        insumos={insumosForm}
         unidades={unidades ?? []}
         productoInicialId={searchParams?.editar ?? null}
       />
@@ -92,10 +105,26 @@ export default async function RecetasPage({
                 <ul className="space-y-1 text-sm text-sumi-700">
                   {producto.recetas?.map((r, i) => {
                     const insumo = one(r.insumos);
+                    const abrevReceta = one(r.unidades_medida)?.abreviatura ?? "";
+                    const peso =
+                      insumo?.peso_promedio_g === null ||
+                      insumo?.peso_promedio_g === undefined
+                        ? null
+                        : Number(insumo.peso_promedio_g);
+                    const gEquiv =
+                      abrevReceta.toLowerCase() === "u"
+                        ? gramosDesdeUnidades(Number(r.cantidad_requerida), peso)
+                        : null;
                     return (
                       <li key={i}>
-                        {r.cantidad_requerida} {one(insumo?.unidades_medida)?.abreviatura} de{" "}
-                        {insumo?.nombre}
+                        <span>
+                          {r.cantidad_requerida} {abrevReceta || "?"} de {insumo?.nombre}
+                        </span>
+                        {gEquiv !== null ? (
+                          <span className="mt-0.5 block text-xs text-sumi-600">
+                            ≈ {Number(gEquiv.toFixed(3))} g de stock
+                          </span>
+                        ) : null}
                       </li>
                     );
                   })}

@@ -14,6 +14,7 @@ Todos los cambios notables del proyecto Isanami Sushi.
 - La versión se toma de `package.json` y la fecha de despliegue se fija al compilar (`next.config.mjs`).
 
 ### Inventario
+- **Peso promedio (g/u)** en insumos (ej. camarones): stock en gramos, recetas en unidades; al cobrar se descuenta `unidades × peso_promedio`. Conteo físico semanal con nota en el historial. Migración `0034_peso_promedio_unidad.sql`.
 - Nueva unidad de medida **porción** (`porc`) para insumos, recetas y compras (carnes y otros porcionados). Migración `0033_unidad_porcion.sql`.
 - La edición en el listado de insumos permite modificar el **stock actual** además del stock mínimo, con confirmación que muestra la diferencia. Cada cambio de stock queda registrado como movimiento tipo `ajuste`.
 - Migración `0032_ajustar_stock_insumo.sql` (RPC `ajustar_stock_insumo`).

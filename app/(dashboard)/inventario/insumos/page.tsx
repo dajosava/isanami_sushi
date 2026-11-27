@@ -10,16 +10,33 @@ export default async function InsumosPage() {
     supabase
       .from("insumos")
       .select(
-        "id, nombre, stock_actual, stock_minimo, costo_unitario_promedio, unidad_medida_id, unidades_medida(abreviatura)"
+        "id, nombre, stock_actual, stock_minimo, costo_unitario_promedio, unidad_medida_id, peso_promedio_g, unidades_medida(abreviatura)"
       )
       .order("nombre"),
     supabase.from("unidades_medida").select("id, nombre, abreviatura").order("nombre"),
-    supabase.from("recetas").select("insumo_id"),
+    supabase
+      .from("recetas")
+      .select("insumo_id, cantidad_requerida, productos(nombre, activo)"),
   ]);
 
   const vinculadosAlMenu = new Set(
     (recetas ?? []).map((r) => r.insumo_id as string).filter(Boolean)
   );
+
+  const recetasPorInsumo = new Map<
+    string,
+    { productoNombre: string; unidadesPorPlato: number }[]
+  >();
+  for (const r of recetas ?? []) {
+    const producto = one(r.productos);
+    if (!producto || producto.activo === false) continue;
+    const list = recetasPorInsumo.get(r.insumo_id as string) ?? [];
+    list.push({
+      productoNombre: String(producto.nombre),
+      unidadesPorPlato: Number(r.cantidad_requerida ?? 0),
+    });
+    recetasPorInsumo.set(r.insumo_id as string, list);
+  }
 
   const filas = (insumos ?? []).map((insumo) => ({
     id: insumo.id as string,
@@ -29,7 +46,12 @@ export default async function InsumosPage() {
     costo_unitario_promedio: Number(insumo.costo_unitario_promedio ?? 0),
     unidad: one(insumo.unidades_medida)?.abreviatura ?? "",
     unidad_medida_id: (insumo.unidad_medida_id as string | null) ?? "",
+    peso_promedio_g:
+      insumo.peso_promedio_g === null || insumo.peso_promedio_g === undefined
+        ? null
+        : Number(insumo.peso_promedio_g),
     en_menu: vinculadosAlMenu.has(insumo.id as string),
+    recetas: recetasPorInsumo.get(insumo.id as string) ?? [],
   }));
 
   return (
