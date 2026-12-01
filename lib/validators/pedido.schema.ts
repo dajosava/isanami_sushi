@@ -10,10 +10,31 @@ export function esNombreClienteValido(nombre: string): boolean {
   return n.length >= 2 && n.length <= NOMBRE_CLIENTE_MAX && NOMBRE_CLIENTE_REGEX.test(n);
 }
 
+export const pedidoItemModificadorSchema = z.object({
+  modificadorId: z.string().uuid(),
+  tipo: z.enum([
+    "base",
+    "topping",
+    "proteina_estilo",
+    "extra_proteina",
+    "extra_topping",
+    "extra_salsa",
+  ]),
+  nombre: z.string().min(1).max(120),
+  cantidad: z.number().int().positive().default(1),
+  precioUnitario: z.number().nonnegative(),
+  insumoId: z.string().uuid().nullable().optional(),
+  cantidadInsumo: z.number().positive().nullable().optional(),
+  unidadMedidaId: z.string().uuid().nullable().optional(),
+});
+
 export const pedidoItemSchema = z.object({
   productoId: z.string().uuid(),
   cantidad: z.number().int().positive(),
   notas: z.string().max(200).optional(),
+  /** Precio unitario congelado (producto + extras de armado). */
+  precioUnitario: z.number().nonnegative().optional(),
+  modificadores: z.array(pedidoItemModificadorSchema).optional(),
 });
 
 export const crearPedidoSchema = z

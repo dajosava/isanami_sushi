@@ -4,6 +4,13 @@ Todos los cambios notables del proyecto Isanami Sushi.
 
 ## v1.0.1 — 2026-10-14
 
+### Pedidos — Poke bowl (modificadores)
+- Armado estructurado: catálogo de bases, toppings, estilos de proteína y extras de pago (₡700 / ₡1800 / ₡500).
+- En mesa/para llevar, al elegir un poke se abre el asistente (1 base + 5 toppings + estilo si aplica).
+- Se guardan líneas en `pedido_item_modificadores` y el `precio_unitario` del ítem incluye extras.
+- Al cobrar se descuenta la receta base + cada modificador con insumo; cocina ve la lista clara (no solo nota libre).
+- Migración `0035_poke_modificadores.sql` (aplicar en Supabase).
+
 ### UI / estilos
 - Fondo del dashboard cubre toda la altura del contenido (sin corte de tono al hacer scroll).
 - Paneles/tarjetas con altura uniforme en grids: cuerpo crema con `flex: 1` (recetas, cocina, ventas, analítica, mesas, cierres).

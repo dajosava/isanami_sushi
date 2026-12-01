@@ -8,6 +8,63 @@ import {
   actualizarEstadoItemSchema,
 } from "@/lib/validators/pedido.schema";
 
+type ItemConMods = {
+  productoId: string;
+  cantidad: number;
+  notas?: string;
+  precioUnitario?: number;
+  modificadores?: {
+    modificadorId: string;
+    tipo: string;
+    nombre: string;
+    cantidad: number;
+    precioUnitario: number;
+    insumoId?: string | null;
+    cantidadInsumo?: number | null;
+    unidadMedidaId?: string | null;
+  }[];
+};
+
+async function insertarModificadoresItems(
+  supabase: ReturnType<typeof createClient>,
+  inserted: { id: string }[],
+  items: ItemConMods[]
+): Promise<string | null> {
+  const rows: {
+    pedido_item_id: string;
+    modificador_id: string;
+    tipo: string;
+    nombre_snapshot: string;
+    cantidad: number;
+    precio_unitario: number;
+    insumo_id: string | null;
+    cantidad_insumo: number | null;
+    unidad_medida_id: string | null;
+  }[] = [];
+
+  items.forEach((item, idx) => {
+    const itemId = inserted[idx]?.id;
+    if (!itemId || !item.modificadores?.length) return;
+    for (const m of item.modificadores) {
+      rows.push({
+        pedido_item_id: itemId,
+        modificador_id: m.modificadorId,
+        tipo: m.tipo,
+        nombre_snapshot: m.nombre,
+        cantidad: m.cantidad,
+        precio_unitario: m.precioUnitario,
+        insumo_id: m.insumoId ?? null,
+        cantidad_insumo: m.cantidadInsumo ?? null,
+        unidad_medida_id: m.unidadMedidaId ?? null,
+      });
+    }
+  });
+
+  if (rows.length === 0) return null;
+  const { error } = await supabase.from("pedido_item_modificadores").insert(rows);
+  return error?.message ?? null;
+}
+
 function revalidateRutasPedido(pedido: {
   id: string;
   mesa_id: string | null;
@@ -57,19 +114,26 @@ export async function crearPedido(input: unknown) {
     return { ok: false as const, error: errorPedido?.message ?? "No se pudo crear el pedido" };
   }
 
-  const { error: errorItems } = await supabase.from("pedido_items").insert(
-    items.map((item) => ({
-      pedido_id: pedido.id,
-      producto_id: item.productoId,
-      cantidad: item.cantidad,
-      notas: item.notas ?? null,
-      estado_cocina: "pendiente",
-    }))
-  );
+  const { data: inserted, error: errorItems } = await supabase
+    .from("pedido_items")
+    .insert(
+      items.map((item) => ({
+        pedido_id: pedido.id,
+        producto_id: item.productoId,
+        cantidad: item.cantidad,
+        notas: item.notas ?? null,
+        precio_unitario: item.precioUnitario ?? null,
+        estado_cocina: "pendiente",
+      }))
+    )
+    .select("id");
 
-  if (errorItems) {
-    return { ok: false as const, error: errorItems.message };
+  if (errorItems || !inserted) {
+    return { ok: false as const, error: errorItems?.message ?? "No se pudieron crear los items" };
   }
+
+  const modError = await insertarModificadoresItems(supabase, inserted, items);
+  if (modError) return { ok: false as const, error: modError };
 
   if (mesaIdFinal) {
     await supabase.from("mesas").update({ estado: "ocupada" }).eq("id", mesaIdFinal);
@@ -112,6 +176,7 @@ export async function agregarItemsAPedido(input: unknown) {
     producto_id: item.productoId,
     cantidad: item.cantidad,
     notas: item.notas ?? null,
+    precio_unitario: item.precioUnitario ?? null,
     estado_cocina: "pendiente" as const,
   }));
 
@@ -123,6 +188,9 @@ export async function agregarItemsAPedido(input: unknown) {
   if (errorItems || !inserted) {
     return { ok: false as const, error: errorItems?.message ?? "No se pudieron agregar los items" };
   }
+
+  const modError = await insertarModificadoresItems(supabase, inserted, items);
+  if (modError) return { ok: false as const, error: modError };
 
   // Si el pedido ya fue enviado a cocina, generar comandas solo para los items nuevos
   if (["enviado", "en_preparacion", "servido"].includes(pedido.estado)) {

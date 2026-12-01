@@ -10,11 +10,18 @@ import { useToast } from "@/components/ui/toast";
 import { one } from "@/lib/relations";
 import { LIMITES } from "@/lib/limites-campos";
 
+interface ComandaModificador {
+  tipo?: string;
+  nombre?: string;
+  cantidad?: number;
+}
+
 interface ComandaItem {
   pedido_item_id?: string;
   producto?: string;
   cantidad?: number;
   notas?: string | null;
+  modificadores?: ComandaModificador[] | null;
 }
 
 interface PedidoOrigen {
@@ -140,13 +147,26 @@ export function CocinaRealtimeBoard({ comandasIniciales }: { comandasIniciales: 
               <ul className="mb-3 flex-1 space-y-2 text-sm text-sumi-700">
                 {items.map((item, idx) => {
                   const nombre = item.producto ?? "Producto";
+                  const mods = Array.isArray(item.modificadores) ? item.modificadores : [];
                   return (
                     <li key={item.pedido_item_id ?? idx}>
                       <span className="font-medium text-sumi-900" title={nombre}>
                         {item.cantidad ?? 1}x {truncarNombre(nombre)}
                       </span>
-                      {item.notas ? (
+                      {mods.length > 0 ? (
+                        <ul className="mt-1 space-y-0.5 text-xs text-sumi-700">
+                          {mods.map((m, mi) => (
+                            <li key={`${m.tipo ?? "m"}-${m.nombre ?? mi}`}>
+                              · {m.nombre ?? "Opción"}
+                              {(m.cantidad ?? 1) > 1 ? ` ×${m.cantidad}` : ""}
+                            </li>
+                          ))}
+                        </ul>
+                      ) : item.notas ? (
                         <span className="mt-0.5 block text-xs">{item.notas}</span>
+                      ) : null}
+                      {mods.length > 0 && item.notas ? (
+                        <span className="mt-0.5 block text-xs text-sumi-600">{item.notas}</span>
                       ) : null}
                     </li>
                   );

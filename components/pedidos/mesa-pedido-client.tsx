@@ -10,14 +10,28 @@ import { useToast } from "@/components/ui/toast";
 import { formatColon } from "@/lib/utils";
 import { LoadingOverlay } from "@/components/ui/page-loader";
 import { useNavigationLoading } from "@/components/providers/navigation-progress";
-import { crearPedido, agregarItemsAPedido, enviarPedidoACocina, anularPedido, eliminarItemPedido } from "@/actions/pedidos.actions";
+import {
+  crearPedido,
+  agregarItemsAPedido,
+  enviarPedidoACocina,
+  anularPedido,
+  eliminarItemPedido,
+} from "@/actions/pedidos.actions";
 import { esNombreClienteValido } from "@/lib/validators/pedido.schema";
+import { PokeArmadoDialog } from "@/components/pedidos/poke-armado-dialog";
+import {
+  textoModificadores,
+  type ArmadoRegla,
+  type ModificadorCatalogo,
+  type ModificadorSeleccion,
+} from "@/lib/pedidos/modificadores";
 
 export interface ProductoMenu {
   id: string;
   nombre: string;
   precio_venta: number;
   descripcion?: string | null;
+  armado?: string | null;
 }
 
 export interface CategoriaMenu {
@@ -26,12 +40,21 @@ export interface CategoriaMenu {
   productos: ProductoMenu[];
 }
 
+export interface PedidoItemModificadorVista {
+  tipo: string;
+  nombre_snapshot: string;
+  cantidad: number;
+  precio_unitario?: number;
+}
+
 export interface PedidoItemActivo {
   id: string;
   cantidad: number;
   notas: string | null;
   estado_cocina: string;
+  precio_unitario?: number | null;
   productos: { nombre: string; precio_venta: number } | null;
+  pedido_item_modificadores?: PedidoItemModificadorVista[] | null;
 }
 
 export interface PedidoActivo {
@@ -42,11 +65,41 @@ export interface PedidoActivo {
 }
 
 interface CartLine {
+  key: string;
   productoId: string;
   nombre: string;
   precio: number;
   cantidad: number;
   notas: string;
+  modificadores?: ModificadorSeleccion[];
+}
+
+/** Poke armable: columna armado, o fallback por nombre si el menú está en caché vieja. */
+function esPokeArmable(producto: ProductoMenu): boolean {
+  if (producto.armado === "poke") return true;
+  const n = producto.nombre.toLowerCase();
+  return n.includes("poke") && !n.startsWith("extra ");
+}
+
+function precioItemCuenta(item: PedidoItemActivo): number {
+  if (item.precio_unitario != null && Number(item.precio_unitario) > 0) {
+    return Number(item.precio_unitario);
+  }
+  return Number(item.productos?.precio_venta ?? 0);
+}
+
+function textoModsPedido(item: PedidoItemActivo): string {
+  const mods = item.pedido_item_modificadores ?? [];
+  if (!mods.length) return "";
+  return textoModificadores(
+    mods.map((m) => ({
+      modificadorId: "",
+      tipo: m.tipo as ModificadorSeleccion["tipo"],
+      nombre: m.nombre_snapshot,
+      cantidad: m.cantidad,
+      precioUnitario: Number(m.precio_unitario ?? 0),
+    }))
+  );
 }
 
 export function MesaPedidoClient({
@@ -58,6 +111,8 @@ export function MesaPedidoClient({
   volverHref = "/pedidos",
   categorias,
   pedidoActivo,
+  catalogoModificadores = [],
+  reglasPorProducto = {},
 }: {
   mesaId?: string;
   mesaNumero?: number | null;
@@ -67,6 +122,8 @@ export function MesaPedidoClient({
   volverHref?: string;
   categorias: CategoriaMenu[];
   pedidoActivo: PedidoActivo | null;
+  catalogoModificadores?: ModificadorCatalogo[];
+  reglasPorProducto?: Record<string, ArmadoRegla[]>;
 }) {
   const router = useRouter();
   const { toast } = useToast();
@@ -75,6 +132,7 @@ export function MesaPedidoClient({
   const [pending, startTransition] = useTransition();
   const [categoriaActiva, setCategoriaActiva] = useState(categorias[0]?.id ?? "");
   const [nombreCliente, setNombreCliente] = useState(pedidoActivo?.nombre_cliente ?? "");
+  const [pokeProducto, setPokeProducto] = useState<ProductoMenu | null>(null);
 
   const cartTotal = useMemo(
     () => cart.reduce((acc, line) => acc + line.precio * line.cantidad, 0),
@@ -82,16 +140,32 @@ export function MesaPedidoClient({
   );
 
   function addProducto(producto: ProductoMenu) {
+    if (esPokeArmable(producto)) {
+      const reglas = reglasPorProducto[producto.id] ?? [];
+      if (reglas.length === 0 || catalogoModificadores.length === 0) {
+        toast(
+          "Este poke aún no tiene opciones de armado cargadas. Recarga la página; si sigue igual, revisa la migración 0035.",
+          "peligro"
+        );
+        return;
+      }
+      setPokeProducto(producto);
+      return;
+    }
+
     setCart((prev) => {
-      const existing = prev.find((l) => l.productoId === producto.id);
+      const existing = prev.find(
+        (l) => l.productoId === producto.id && !l.modificadores?.length
+      );
       if (existing) {
         return prev.map((l) =>
-          l.productoId === producto.id ? { ...l, cantidad: l.cantidad + 1 } : l
+          l.key === existing.key ? { ...l, cantidad: l.cantidad + 1 } : l
         );
       }
       return [
         ...prev,
         {
+          key: crypto.randomUUID(),
           productoId: producto.id,
           nombre: producto.nombre,
           precio: Number(producto.precio_venta),
@@ -102,18 +176,36 @@ export function MesaPedidoClient({
     });
   }
 
-  function updateCantidad(productoId: string, delta: number) {
+  function confirmarPoke(payload: {
+    modificadores: ModificadorSeleccion[];
+    precioUnitario: number;
+  }) {
+    if (!pokeProducto) return;
+    setCart((prev) => [
+      ...prev,
+      {
+        key: crypto.randomUUID(),
+        productoId: pokeProducto.id,
+        nombre: pokeProducto.nombre,
+        precio: payload.precioUnitario,
+        cantidad: 1,
+        notas: "",
+        modificadores: payload.modificadores,
+      },
+    ]);
+    setPokeProducto(null);
+  }
+
+  function updateCantidad(lineKey: string, delta: number) {
     setCart((prev) =>
       prev
-        .map((l) =>
-          l.productoId === productoId ? { ...l, cantidad: l.cantidad + delta } : l
-        )
+        .map((l) => (l.key === lineKey ? { ...l, cantidad: l.cantidad + delta } : l))
         .filter((l) => l.cantidad > 0)
     );
   }
 
-  function updateNotas(productoId: string, notas: string) {
-    setCart((prev) => prev.map((l) => (l.productoId === productoId ? { ...l, notas } : l)));
+  function updateNotas(lineKey: string, notas: string) {
+    setCart((prev) => prev.map((l) => (l.key === lineKey ? { ...l, notas } : l)));
   }
 
   const encabezado =
@@ -151,6 +243,8 @@ export function MesaPedidoClient({
       productoId: l.productoId,
       cantidad: l.cantidad,
       notas: l.notas || undefined,
+      precioUnitario: l.precio,
+      modificadores: l.modificadores,
     }));
 
     startTransition(async () => {
@@ -247,6 +341,17 @@ export function MesaPedidoClient({
   return (
     <>
       {pending ? <LoadingOverlay label="Procesando pedido..." /> : null}
+      {pokeProducto ? (
+        <PokeArmadoDialog
+          open
+          producto={pokeProducto}
+          catalogo={catalogoModificadores}
+          reglas={reglasPorProducto[pokeProducto.id] ?? []}
+          onCancel={() => setPokeProducto(null)}
+          onConfirm={confirmarPoke}
+        />
+      ) : null}
+
       <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1">
         <Link
           href={volverHref}
@@ -259,7 +364,10 @@ export function MesaPedidoClient({
 
       {tipo === "para_llevar" ? (
         <div className="mb-4 max-w-md">
-          <label className="mb-1.5 block text-sm font-medium text-washi/90" htmlFor="nombre-cliente-para-llevar">
+          <label
+            className="mb-1.5 block text-sm font-medium text-washi/90"
+            htmlFor="nombre-cliente-para-llevar"
+          >
             Nombre de quien pide <span className="text-vermillion">*</span>
           </label>
           <Input
@@ -287,208 +395,230 @@ export function MesaPedidoClient({
       ) : null}
 
       <div className="grid grid-cols-1 items-start gap-4 pb-32 lg:grid-cols-3 lg:gap-6 lg:pb-0">
-      <div className="order-2 min-w-0 space-y-4 lg:order-1 lg:col-span-2">
-        {categorias.length > 0 ? (
-          <Card>
-            <CardHeader>
-              <CardTitle>Menú</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div
-                className="isanami-category-scroll mb-4 flex flex-nowrap gap-2 overflow-x-auto pb-2 md:flex-wrap md:overflow-visible md:pb-0"
-                role="tablist"
-                aria-label="Categorías del menú"
-              >
-                {categorias.map((categoria) => (
-                  <button
-                    key={categoria.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={categoriaSeleccionada?.id === categoria.id}
-                    onClick={() => setCategoriaActiva(categoria.id)}
-                    className={`shrink-0 rounded-full px-4 py-2 text-sm font-medium transition ${
-                      categoriaSeleccionada?.id === categoria.id
-                        ? "border border-gold/40 bg-gradient-to-b from-vermillion to-vermillion-deep text-washi shadow-lacquer"
-                        : "isanami-light-chip border border-gold/30 bg-washi text-ink hover:border-gold/50 hover:bg-washi-dim"
-                    }`}
-                  >
-                    {categoria.nombre}
-                  </button>
-                ))}
-              </div>
-
-              {categoriaSeleccionada ? (
-                <div>
-                  <h2 className="mb-2 text-base font-semibold text-sumi-900">
-                    {categoriaSeleccionada.nombre}
-                  </h2>
-                  <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
-                    {categoriaSeleccionada.productos.map((producto) => (
-                      <button
-                        key={producto.id}
-                        type="button"
-                        onClick={() => addProducto(producto)}
-                        className="rounded-md border border-sakura-200 bg-white/95 px-2.5 py-2 text-left transition hover:border-sakura-400 hover:bg-sakura-50/40"
-                      >
-                        <div className="flex items-baseline justify-between gap-2">
-                          <span className="min-w-0 flex-1 truncate text-sm font-medium leading-tight text-sumi-900">
-                            {producto.nombre}
-                          </span>
-                          <span className="shrink-0 text-xs font-semibold tabular-nums text-sakura-600">
-                            {formatColon(Number(producto.precio_venta))}
-                          </span>
-                        </div>
-                        {producto.descripcion ? (
-                          <p className="mt-0.5 line-clamp-1 text-[11px] leading-snug text-sumi-600">
-                            {producto.descripcion}
-                          </p>
-                        ) : null}
-                      </button>
-                    ))}
-                  </div>
+        <div className="order-2 min-w-0 space-y-4 lg:order-1 lg:col-span-2">
+          {categorias.length > 0 ? (
+            <Card>
+              <CardHeader>
+                <CardTitle>Menú</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <div
+                  className="isanami-category-scroll mb-4 flex flex-nowrap gap-2 overflow-x-auto pb-2 md:flex-wrap md:overflow-visible md:pb-0"
+                  role="tablist"
+                  aria-label="Categorías del menú"
+                >
+                  {categorias.map((categoria) => (
+                    <button
+                      key={categoria.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={categoriaSeleccionada?.id === categoria.id}
+                      onClick={() => setCategoriaActiva(categoria.id)}
+                      className={`shrink-0 rounded-full px-4 py-2 text-sm font-medium transition ${
+                        categoriaSeleccionada?.id === categoria.id
+                          ? "border border-gold/40 bg-gradient-to-b from-vermillion to-vermillion-deep text-washi shadow-lacquer"
+                          : "isanami-light-chip border border-gold/30 bg-washi text-ink hover:border-gold/50 hover:bg-washi-dim"
+                      }`}
+                    >
+                      {categoria.nombre}
+                    </button>
+                  ))}
                 </div>
-              ) : (
-                <p className="text-sm text-sumi-700">Selecciona una categoría.</p>
-              )}
-            </CardContent>
-          </Card>
-        ) : (
-          <Card>
-            <CardContent className="pt-4">
-              <p className="text-sm text-sumi-700">
-                No hay productos activos en el menú. Carga el menú oficial en Supabase o agrégalos
-                en Admin → Menú.
-              </p>
-            </CardContent>
-          </Card>
-        )}
 
-        {cart.length > 0 && (
-          <Card>
-            <CardHeader>
-              <CardTitle>Carrito ({cart.length})</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <ul className="mb-3 space-y-2">
-                {cart.map((line) => (
-                  <li key={line.productoId} className="border-b border-washi-200 pb-2 last:border-0">
-                    <div className="mb-1.5 flex items-center justify-between gap-2">
-                      <span className="min-w-0 truncate text-sm font-medium text-sumi-900">
-                        {line.nombre}
-                      </span>
-                      <span className="shrink-0 text-sm tabular-nums text-sumi-800">
-                        {formatColon(line.precio * line.cantidad)}
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        className="isanami-touch-target shrink-0 px-3 py-2"
-                        onClick={() => updateCantidad(line.productoId, -1)}
-                      >
-                        -
-                      </Button>
-                      <span className="w-6 shrink-0 text-center text-sm text-sumi-900">
-                        {line.cantidad}
-                      </span>
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        className="isanami-touch-target shrink-0 px-3 py-2"
-                        onClick={() => updateCantidad(line.productoId, 1)}
-                      >
-                        +
-                      </Button>
-                      <Input
-                        className="min-w-0 flex-1 py-1.5 text-xs"
-                        placeholder="Notas del plato (ej. sin cebolla)"
-                        value={line.notas}
-                        onChange={(e) => updateNotas(line.productoId, e.target.value)}
-                      />
-                    </div>
-                  </li>
-                ))}
-              </ul>
-              <div className="mb-3 flex justify-between text-sm font-medium text-sumi-900">
-                <span>Subtotal carrito</span>
-                <span>{formatColon(cartTotal)}</span>
-              </div>
-              <Button className="w-full" disabled={pending} onClick={confirmarCarrito}>
-                {pedidoActivo ? "Agregar al pedido" : "Crear pedido"}
-              </Button>
-            </CardContent>
-          </Card>
-        )}
-      </div>
-
-      <Card className="order-1 h-fit lg:order-2">
-        <CardHeader>
-          <CardTitle>Cuenta actual</CardTitle>
-        </CardHeader>
-        <CardContent>
-          {pedidoActivo ? (
-            <>
-              <p className="mb-3 text-xs uppercase tracking-wide text-sumi-700">
-                Estado: {pedidoActivo.estado}
-              </p>
-              <ul className="mb-4 space-y-2 text-sm text-sumi-900">
-                {(pedidoActivo.pedido_items ?? []).map((item) => (
-                  <li
-                    key={item.id}
-                    className="flex items-start justify-between gap-2 border-b border-washi-200 pb-1"
-                  >
-                    <span>
-                      {item.cantidad}x {item.productos?.nombre}
-                      {item.notas ? (
-                        <span className="block text-xs text-sumi-700">{item.notas}</span>
-                      ) : null}
-                    </span>
-                    <span className="flex shrink-0 flex-col items-end gap-1">
-                      <span className="text-sumi-700">{item.estado_cocina}</span>
-                      {["pendiente", "en_preparacion"].includes(item.estado_cocina) && (
+                {categoriaSeleccionada ? (
+                  <div>
+                    <h2 className="mb-2 text-base font-semibold text-sumi-900">
+                      {categoriaSeleccionada.nombre}
+                    </h2>
+                    <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
+                      {categoriaSeleccionada.productos.map((producto) => (
                         <button
+                          key={producto.id}
                           type="button"
-                          className="text-xs text-umeboshi-500 underline disabled:opacity-50"
-                          disabled={pending}
-                          onClick={() => quitarItem(item.id)}
+                          onClick={() => addProducto(producto)}
+                          className="rounded-md border border-sakura-200 bg-white/95 px-2.5 py-2 text-left transition hover:border-sakura-400 hover:bg-sakura-50/40"
                         >
-                          Quitar
+                          <div className="flex items-baseline justify-between gap-2">
+                            <span className="min-w-0 flex-1 truncate text-sm font-medium leading-tight text-sumi-900">
+                              {producto.nombre}
+                              {esPokeArmable(producto) ? (
+                                <span className="ml-1 text-[10px] font-normal text-sakura-600">
+                                  · armar
+                                </span>
+                              ) : null}
+                            </span>
+                            <span className="shrink-0 text-xs font-semibold tabular-nums text-sakura-600">
+                              {formatColon(Number(producto.precio_venta))}
+                            </span>
+                          </div>
+                          {producto.descripcion ? (
+                            <p className="mt-0.5 line-clamp-1 text-[11px] leading-snug text-sumi-600">
+                              {producto.descripcion}
+                            </p>
+                          ) : null}
                         </button>
-                      )}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-
-              <div className="hidden flex-col gap-2 lg:flex">
-                {(pedidoActivo.estado === "abierto" ||
-                  (pedidoActivo.pedido_items ?? []).some(
-                    (i) => i.estado_cocina === "pendiente"
-                  )) && (
-                  <Button disabled={pending} onClick={enviarACocina}>
-                    Enviar a cocina
-                  </Button>
+                      ))}
+                    </div>
+                  </div>
+                ) : (
+                  <p className="text-sm text-sumi-700">Selecciona una categoría.</p>
                 )}
-                {puedeCobrar && (
-                  <Link
-                    href={`/ventas/nueva/${pedidoActivo.id}`}
-                    className="inline-flex items-center justify-center rounded-md bg-wasabi-500 px-4 py-2 text-sm font-medium text-white hover:opacity-90"
-                  >
-                    Cobrar
-                  </Link>
-                )}
-                <Button variant="danger" disabled={pending} onClick={deshacerPedido}>
-                  Anular pedido
-                </Button>
-              </div>
-            </>
+              </CardContent>
+            </Card>
           ) : (
-            <p className="text-sm text-sumi-700">{textoVacio}</p>
+            <Card>
+              <CardContent className="pt-4">
+                <p className="text-sm text-sumi-700">
+                  No hay productos activos en el menú. Carga el menú oficial en Supabase o agrégalos
+                  en Admin → Menú.
+                </p>
+              </CardContent>
+            </Card>
           )}
-        </CardContent>
-      </Card>
-    </div>
+
+          {cart.length > 0 && (
+            <Card>
+              <CardHeader>
+                <CardTitle>Carrito ({cart.length})</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <ul className="mb-3 space-y-2">
+                  {cart.map((line) => (
+                    <li key={line.key} className="border-b border-washi-200 pb-2 last:border-0">
+                      <div className="mb-1.5 flex items-center justify-between gap-2">
+                        <span className="min-w-0 truncate text-sm font-medium text-sumi-900">
+                          {line.nombre}
+                        </span>
+                        <span className="shrink-0 text-sm tabular-nums text-sumi-800">
+                          {formatColon(line.precio * line.cantidad)}
+                        </span>
+                      </div>
+                      {line.modificadores?.length ? (
+                        <p className="mb-1.5 text-[11px] leading-snug text-sumi-600">
+                          {textoModificadores(line.modificadores)}
+                        </p>
+                      ) : null}
+                      <div className="flex items-center gap-1.5">
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          className="isanami-touch-target shrink-0 px-3 py-2"
+                          onClick={() => updateCantidad(line.key, -1)}
+                        >
+                          -
+                        </Button>
+                        <span className="w-6 shrink-0 text-center text-sm text-sumi-900">
+                          {line.cantidad}
+                        </span>
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          className="isanami-touch-target shrink-0 px-3 py-2"
+                          onClick={() => updateCantidad(line.key, 1)}
+                        >
+                          +
+                        </Button>
+                        <Input
+                          className="min-w-0 flex-1 py-1.5 text-xs"
+                          placeholder="Notas del plato (ej. sin cebolla)"
+                          value={line.notas}
+                          onChange={(e) => updateNotas(line.key, e.target.value)}
+                        />
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+                <div className="mb-3 flex justify-between text-sm font-medium text-sumi-900">
+                  <span>Subtotal carrito</span>
+                  <span>{formatColon(cartTotal)}</span>
+                </div>
+                <Button className="w-full" disabled={pending} onClick={confirmarCarrito}>
+                  {pedidoActivo ? "Agregar al pedido" : "Crear pedido"}
+                </Button>
+              </CardContent>
+            </Card>
+          )}
+        </div>
+
+        <Card className="order-1 h-fit lg:order-2">
+          <CardHeader>
+            <CardTitle>Cuenta actual</CardTitle>
+          </CardHeader>
+          <CardContent>
+            {pedidoActivo ? (
+              <>
+                <p className="mb-3 text-xs uppercase tracking-wide text-sumi-700">
+                  Estado: {pedidoActivo.estado}
+                </p>
+                <ul className="mb-4 space-y-2 text-sm text-sumi-900">
+                  {(pedidoActivo.pedido_items ?? []).map((item) => {
+                    const modsTexto = textoModsPedido(item);
+                    const unit = precioItemCuenta(item);
+                    return (
+                      <li
+                        key={item.id}
+                        className="flex items-start justify-between gap-2 border-b border-washi-200 pb-1"
+                      >
+                        <span>
+                          {item.cantidad}x {item.productos?.nombre}
+                          <span className="ml-1 text-xs tabular-nums text-sumi-600">
+                            {formatColon(unit * item.cantidad)}
+                          </span>
+                          {modsTexto ? (
+                            <span className="mt-0.5 block text-xs text-sumi-700">{modsTexto}</span>
+                          ) : item.notas ? (
+                            <span className="block text-xs text-sumi-700">{item.notas}</span>
+                          ) : null}
+                          {modsTexto && item.notas && item.notas !== modsTexto ? (
+                            <span className="block text-xs text-sumi-600">{item.notas}</span>
+                          ) : null}
+                        </span>
+                        <span className="flex shrink-0 flex-col items-end gap-1">
+                          <span className="text-sumi-700">{item.estado_cocina}</span>
+                          {["pendiente", "en_preparacion"].includes(item.estado_cocina) && (
+                            <button
+                              type="button"
+                              className="text-xs text-umeboshi-500 underline disabled:opacity-50"
+                              disabled={pending}
+                              onClick={() => quitarItem(item.id)}
+                            >
+                              Quitar
+                            </button>
+                          )}
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
+
+                <div className="hidden flex-col gap-2 lg:flex">
+                  {(pedidoActivo.estado === "abierto" ||
+                    (pedidoActivo.pedido_items ?? []).some(
+                      (i) => i.estado_cocina === "pendiente"
+                    )) && (
+                    <Button disabled={pending} onClick={enviarACocina}>
+                      Enviar a cocina
+                    </Button>
+                  )}
+                  {puedeCobrar && (
+                    <Link
+                      href={`/ventas/nueva/${pedidoActivo.id}`}
+                      className="inline-flex items-center justify-center rounded-md bg-wasabi-500 px-4 py-2 text-sm font-medium text-white hover:opacity-90"
+                    >
+                      Cobrar
+                    </Link>
+                  )}
+                  <Button variant="danger" disabled={pending} onClick={deshacerPedido}>
+                    Anular pedido
+                  </Button>
+                </div>
+              </>
+            ) : (
+              <p className="text-sm text-sumi-700">{textoVacio}</p>
+            )}
+          </CardContent>
+        </Card>
+      </div>
 
       {pedidoActivo ? (
         <div className="isanami-mobile-dock fixed inset-x-0 bottom-0 z-30 border-t border-sakura-600/30 bg-isanami-sakura/95 px-4 py-3 shadow-[0_-8px_24px_rgba(0,0,0,0.25)] backdrop-blur-md lg:hidden">
