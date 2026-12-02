@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Isanami Sushi — Cómo funcionan los Poke Bowl</title>
+  <style>
+    :root {
+      --ink: #2a1c1a;
+      --muted: #5c4a46;
+      --line: #d4c4b0;
+      --accent: #9c2e21;
+      --gold: #8a743f;
+      --bg: #faf7f2;
+      --card: #fff;
+      --ok: #2f6b3a;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+      color: var(--ink);
+      background: var(--bg);
+      line-height: 1.55;
+      font-size: 11pt;
+    }
+    .page {
+      max-width: 720px;
+      margin: 0 auto;
+      padding: 2.25rem 1.75rem 3.5rem;
+    }
+    header.doc-header {
+      border-bottom: 2px solid var(--accent);
+      padding-bottom: 1rem;
+      margin-bottom: 1.5rem;
+    }
+    .eyebrow {
+      color: var(--gold);
+      font-size: 0.8rem;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      margin: 0 0 0.35rem;
+    }
+    h1 {
+      font-family: Georgia, "Times New Roman", serif;
+      font-size: 1.7rem;
+      font-weight: 600;
+      margin: 0 0 0.4rem;
+    }
+    .subtitle { color: var(--muted); margin: 0; }
+    .meta {
+      margin-top: 0.85rem;
+      font-size: 0.9rem;
+      color: var(--muted);
+    }
+    .print-hint {
+      background: #fff8e8;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 0.75rem 1rem;
+      margin-bottom: 1.5rem;
+      font-size: 0.92rem;
+      color: var(--muted);
+    }
+    .print-hint strong { color: var(--ink); }
+    section {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 1.25rem 1.4rem;
+      margin-bottom: 1.1rem;
+      page-break-inside: avoid;
+    }
+    h2 {
+      font-family: Georgia, "Times New Roman", serif;
+      font-size: 1.15rem;
+      margin: 0 0 0.65rem;
+      color: var(--accent);
+    }
+    h3 {
+      font-size: 1rem;
+      margin: 1rem 0 0.4rem;
+      color: var(--ink);
+    }
+    p { margin: 0 0 0.65rem; }
+    ul, ol { margin: 0.35rem 0 0.75rem; padding-left: 1.3rem; }
+    li { margin: 0.25rem 0; }
+    .flow {
+      display: grid;
+      gap: 0.5rem;
+      margin: 0.75rem 0;
+    }
+    .step {
+      display: grid;
+      grid-template-columns: 2rem 1fr;
+      gap: 0.65rem;
+      align-items: start;
+      padding: 0.55rem 0.7rem;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      background: #fcfaf7;
+    }
+    .step .n {
+      width: 1.7rem;
+      height: 1.7rem;
+      border-radius: 999px;
+      background: var(--accent);
+      color: #fff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 0.85rem;
+      font-weight: 700;
+    }
+    .step strong { display: block; margin-bottom: 0.1rem; }
+    .step span { color: var(--muted); font-size: 0.92rem; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.95rem;
+      margin: 0.5rem 0 0.25rem;
+    }
+    th, td {
+      border: 1px solid var(--line);
+      padding: 0.45rem 0.55rem;
+      text-align: left;
+      vertical-align: top;
+    }
+    th {
+      background: #f3ebe0;
+      font-weight: 600;
+    }
+    .tag {
+      display: inline-block;
+      font-size: 0.78rem;
+      padding: 0.1rem 0.45rem;
+      border-radius: 4px;
+      background: #f3ebe0;
+      color: var(--ink);
+      border: 1px solid var(--line);
+    }
+    .ok { color: var(--ok); font-weight: 600; }
+    .note {
+      border-left: 3px solid var(--gold);
+      padding: 0.35rem 0 0.35rem 0.75rem;
+      color: var(--muted);
+      font-size: 0.92rem;
+      margin: 0.5rem 0 0;
+    }
+    footer {
+      margin-top: 1.5rem;
+      font-size: 0.85rem;
+      color: var(--muted);
+      text-align: center;
+    }
+    @media print {
+      body { background: #fff; font-size: 10.5pt; }
+      .page { padding: 0; max-width: none; }
+      .print-hint { display: none; }
+      section {
+        break-inside: avoid;
+        box-shadow: none;
+        border-color: #ccc;
+      }
+      a { color: inherit; text-decoration: none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="page">
+    <header class="doc-header">
+      <p class="eyebrow">Isanami Sushi · Sistema de pedidos</p>
+      <h1>Cómo funcionan los Poke Bowl</h1>
+      <p class="subtitle">Guía corta para meseros, cocina e inventario</p>
+      <p class="meta">Versión del sistema 1.0.1 · Documento interno</p>
+    </header>
+
+    <p class="print-hint">
+      <strong>Para guardar en PDF:</strong> abrí este archivo en el navegador →
+      <kbd>Ctrl</kbd> + <kbd>P</kbd> → destino <em>Guardar como PDF</em> → Guardar.
+    </p>
+
+    <section>
+      <h2>1. Idea general</h2>
+      <p>
+        Un poke <strong>no se pide como un plato fijo con nota libre</strong>.
+        Se <strong>arma en el momento</strong>: el cliente elige base, toppings y
+        (si aplica) el estilo de la proteína. El sistema guarda esas opciones
+        de forma estructurada para que <strong>pedido, cocina e inventario
+        hablen el mismo idioma</strong>.
+      </p>
+      <p class="note">
+        Los productos sueltos del menú “Extra topping / salsa / proteína poke”
+        ya no se usan: los extras van dentro del armado del bowl.
+      </p>
+    </section>
+
+    <section>
+      <h2>2. Flujo al tomar el pedido</h2>
+      <div class="flow">
+        <div class="step">
+          <div class="n">1</div>
+          <div>
+            <strong>Elegí el poke</strong>
+            <span>Camarón, pollo, salmón, tuna, Isanami o vegetariano. Se abre el asistente de armado.</span>
+          </div>
+        </div>
+        <div class="step">
+          <div class="n">2</div>
+          <div>
+            <strong>Base (obligatoria)</strong>
+            <span>Arroz de sushi o arroz tico — 1 opción.</span>
+          </div>
+        </div>
+        <div class="step">
+          <div class="n">3</div>
+          <div>
+            <strong>Toppings (5 incluidos)</strong>
+            <span>Marcás exactamente 5 toppings. Van en el precio del poke.</span>
+          </div>
+        </div>
+        <div class="step">
+          <div class="n">4</div>
+          <div>
+            <strong>Estilo de proteína (si aplica)</strong>
+            <span>Ej. camarón: Panko, Teriyaki o Al ajillo. Vegetariano: rollos primavera o gyozas.</span>
+          </div>
+        </div>
+        <div class="step">
+          <div class="n">5</div>
+          <div>
+            <strong>Extras opcionales</strong>
+            <span>
+              Extra topping (+₡700 c/u): activás la opción y elegís más toppings en la misma lista
+              (del 6.º en adelante se cobra).<br />
+              Extra proteína (+₡1.800) y extra salsa (+₡500) si el cliente lo pide.
+            </span>
+          </div>
+        </div>
+        <div class="step">
+          <div class="n">6</div>
+          <div>
+            <strong>Agregar al carrito → Crear / agregar al pedido → Enviar a cocina</strong>
+            <span>El precio del ítem ya incluye los extras. Cocina ve la lista clara (no solo una nota).</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <h2>3. Qué ve cada área</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Área</th>
+            <th>Qué recibe</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Mesero / caja</td>
+            <td>Asistente de armado, precio con extras, cuenta con detalle del poke.</td>
+          </tr>
+          <tr>
+            <td>Cocina</td>
+            <td>Comanda con base, toppings, estilo y extras listados uno a uno.</td>
+          </tr>
+          <tr>
+            <td>Inventario</td>
+            <td>Al <strong>cobrar</strong>: baja la proteína fija del poke + cada opción elegida que tenga insumo.</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section>
+      <h2>4. Inventario: dos capas</h2>
+      <p>Al cobrar el sistema descuenta así:</p>
+      <table>
+        <thead>
+          <tr>
+            <th>Capa</th>
+            <th>Qué es</th>
+            <th>Ejemplos</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><span class="tag">Receta del producto</span></td>
+            <td>Lo <strong>fijo</strong> que siempre lleva ese poke.</td>
+            <td>
+              Camarón → camarones<br />
+              Salmón → salmón<br />
+              Isanami → salmón + atún<br />
+              Vegetariano → tofu
+            </td>
+          </tr>
+          <tr>
+            <td><span class="tag">Modificadores</span></td>
+            <td>Lo que el cliente <strong>eligió</strong> en el armado.</td>
+            <td>Arroz, cada topping, panko/rollos/gyozas, extras de topping, etc.</td>
+          </tr>
+        </tbody>
+      </table>
+      <p class="note">
+        Por eso la receta del poke <strong>no</strong> debe incluir arroz ni toppings:
+        si estuvieran en ambos lados, se descontarían dos veces.
+      </p>
+      <h3>Porciones de referencia (receta)</h3>
+      <ul>
+        <li>Camarón poke: 10 u de camarones (con peso promedio en gramos)</li>
+        <li>Pollo / Salmón / Tuna: 90 g de proteína</li>
+        <li>Isanami: 60 g salmón + 60 g atún</li>
+        <li>Vegetariano: 1 u de tofu (el estilo suma rollos o gyozas)</li>
+      </ul>
+      <h3>Bases y toppings (modificadores)</h3>
+      <ul>
+        <li>Base de arroz: 200 g</li>
+        <li>Aguacate: 40 g</li>
+        <li>Demás toppings: 1 porción cada uno</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>5. Precios de extras</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Extra</th>
+            <th>Precio</th>
+            <th>Cómo se elige</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Extra topping</td>
+            <td>₡700 c/u</td>
+            <td>Activar “Extra topping” y marcar toppings de más en la lista de arriba</td>
+          </tr>
+          <tr>
+            <td>Extra proteína</td>
+            <td>₡1.800</td>
+            <td>Botón de extra proteína en el armado</td>
+          </tr>
+          <tr>
+            <td>Extra salsa</td>
+            <td>₡500</td>
+            <td>Botón de extra salsa (se puede ajustar cantidad con +/−)</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section>
+      <h2>6. Resumen rápido</h2>
+      <ul>
+        <li><span class="ok">Sí:</span> armar el poke en el asistente (base + 5 toppings + estilo).</li>
+        <li><span class="ok">Sí:</span> extras dentro del mismo armado.</li>
+        <li><span class="ok">Sí:</span> cocina e inventario usan esas mismas opciones.</li>
+        <li><strong>No:</strong> escribir el armado solo en “notas del plato”.</li>
+        <li><strong>No:</strong> vender “Extra topping poke” como producto aparte.</li>
+      </ul>
+    </section>
+
+    <footer>
+      Isanami Sushi — Guía poke bowl · Migraciones 0035 / 0036
+    </footer>
+  </div>
+</body>
+</html>

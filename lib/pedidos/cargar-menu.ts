@@ -2,7 +2,7 @@ import { unstable_cache } from "next/cache";
 import { createServiceRoleClient } from "@/lib/supabase/server";
 import type { CategoriaMenu } from "@/components/pedidos/mesa-pedido-client";
 
-export const MENU_CACHE_TAG = "menu-activo-v2";
+export const MENU_CACHE_TAG = "menu-activo-v3";
 
 async function fetchMenuActivo(): Promise<CategoriaMenu[]> {
   const supabase = createServiceRoleClient();
@@ -73,7 +73,7 @@ async function fetchMenuActivo(): Promise<CategoriaMenu[]> {
 }
 
 /** Menú activo cacheado 5 min — invalidar con revalidateTag(MENU_CACHE_TAG) al editar catálogo. */
-export const getMenuActivo = unstable_cache(fetchMenuActivo, ["menu-activo-v2"], {
+export const getMenuActivo = unstable_cache(fetchMenuActivo, ["menu-activo-v3"], {
   revalidate: 300,
   tags: [MENU_CACHE_TAG],
 });

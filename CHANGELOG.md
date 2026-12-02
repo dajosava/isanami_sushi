@@ -10,6 +10,7 @@ Todos los cambios notables del proyecto Isanami Sushi.
 - Se guardan líneas en `pedido_item_modificadores` y el `precio_unitario` del ítem incluye extras.
 - Al cobrar se descuenta la receta base + cada modificador con insumo; cocina ve la lista clara (no solo nota libre).
 - Migración `0035_poke_modificadores.sql` (aplicar en Supabase).
+- Inventario poke: recetas solo con proteína fija; modificadores enlazados a insumos; productos “Extra … poke” desactivados del menú. Migración `0036_poke_recetas_e_insumos_mods.sql` (aplicar en Supabase).
 
 ### UI / estilos
 - Fondo del dashboard cubre toda la altura del contenido (sin corte de tono al hacer scroll).
