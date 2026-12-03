@@ -9,6 +9,8 @@ import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
 import { one } from "@/lib/relations";
 import { LIMITES } from "@/lib/limites-campos";
+import { formatHoraCR } from "@/lib/utils";
+import { imprimirComandaCocina } from "@/lib/cocina/imprimir-comanda-cliente";
 
 interface ComandaModificador {
   tipo?: string;
@@ -126,6 +128,21 @@ export function CocinaRealtimeBoard({ comandasIniciales }: { comandasIniciales: 
     });
   }
 
+  function reimprimir(comanda: Comanda) {
+    const items = parseItems(comanda.items);
+    if (items.length === 0) {
+      toast("Esta comanda no tiene productos para imprimir", "peligro");
+      return;
+    }
+    imprimirComandaCocina({
+      origen: origenPedido(comanda),
+      hora: formatHoraCR(comanda.creada_en),
+      estacion: comanda.estacion || "Cocina",
+      items,
+    });
+    toast("Enviando a impresión", "exito");
+  }
+
   return (
     <div className="isanami-card-grid grid-cols-1 pb-24 sm:grid-cols-2 lg:grid-cols-3 lg:pb-0">
       {comandas.map((comanda) => {
@@ -140,7 +157,17 @@ export function CocinaRealtimeBoard({ comandasIniciales }: { comandasIniciales: 
                     {items.length} {items.length === 1 ? "producto" : "productos"}
                   </p>
                 </div>
-                <Badge tono="info">{comanda.estado}</Badge>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => reimprimir(comanda)}
+                    className="rounded-md bg-gradient-to-b from-vermillion to-vermillion-deep px-2.5 py-1 text-[11px] font-medium text-washi shadow-lacquer hover:opacity-95"
+                    title="Reimprimir comanda en papel"
+                  >
+                    Imprimir
+                  </button>
+                  <Badge tono="info">{comanda.estado}</Badge>
+                </div>
               </div>
             </CardHeader>
             <CardContent className="flex flex-col">

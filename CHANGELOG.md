@@ -4,6 +4,9 @@ Todos los cambios notables del proyecto Isanami Sushi.
 
 ## v1.0.1 — 2026-10-14
 
+### Cocina — impresión en papel
+- Al **enviar a cocina** (o al agregar ítems a un pedido ya enviado) se imprime automáticamente la comanda en papel térmico (mesa / para llevar, productos y modificadores de poke). El panel digital de cocina queda opcional.
+
 ### Pedidos — Poke bowl (modificadores)
 - Armado estructurado: catálogo de bases, toppings, estilos de proteína y extras de pago (₡700 / ₡1800 / ₡500).
 - En mesa/para llevar, al elegir un poke se abre el asistente (1 base + 5 toppings + estilo si aplica).

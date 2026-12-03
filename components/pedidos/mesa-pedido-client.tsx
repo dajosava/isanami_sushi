@@ -25,6 +25,8 @@ import {
   type ModificadorCatalogo,
   type ModificadorSeleccion,
 } from "@/lib/pedidos/modificadores";
+import { imprimirComandaCocina } from "@/lib/cocina/imprimir-comanda-cliente";
+import type { ComandaTicketData } from "@/lib/cocina/comanda-ticket";
 
 export interface ProductoMenu {
   id: string;
@@ -268,7 +270,16 @@ export function MesaPedidoClient({
       }
 
       setCart([]);
-      toast(pedidoActivo ? "Items agregados" : "Pedido creado", "exito");
+      if (
+        pedidoActivo &&
+        "comandaTicket" in result &&
+        result.comandaTicket
+      ) {
+        imprimirComandaCocina(result.comandaTicket as ComandaTicketData);
+        toast("Items agregados · imprimiendo comanda", "exito");
+      } else {
+        toast(pedidoActivo ? "Items agregados" : "Pedido creado", "exito");
+      }
 
       if (!pedidoActivo && tipo === "para_llevar" && "pedidoId" in result && result.pedidoId) {
         startNav("Cargando pedido para llevar...");
@@ -288,7 +299,12 @@ export function MesaPedidoClient({
         toast(result.error, "peligro");
         return;
       }
-      toast("Pedido enviado a cocina", "exito");
+      if (result.comandaTicket) {
+        imprimirComandaCocina(result.comandaTicket);
+        toast("Pedido enviado a cocina · imprimiendo comanda", "exito");
+      } else {
+        toast("Pedido enviado a cocina", "exito");
+      }
       router.refresh();
     });
   }

@@ -7,6 +7,9 @@ import {
   agregarItemsAPedidoSchema,
   actualizarEstadoItemSchema,
 } from "@/lib/validators/pedido.schema";
+import { formatHoraCR } from "@/lib/utils";
+import { one } from "@/lib/relations";
+import type { ComandaTicketData, ComandaTicketItem } from "@/lib/cocina/comanda-ticket";
 
 type ItemConMods = {
   productoId: string;
@@ -78,6 +81,59 @@ function revalidateRutasPedido(pedido: {
     revalidatePath(`/pedidos/para-llevar/${pedido.id}`);
     revalidatePath("/pedidos/para-llevar/nuevo");
   }
+}
+
+function origenComandaTicket(pedido: {
+  tipo?: string | null;
+  nombre_cliente?: string | null;
+  mesas?: { numero: number } | { numero: number }[] | null;
+}): string {
+  if (pedido.tipo === "para_llevar") {
+    const nombre = pedido.nombre_cliente?.trim();
+    return nombre ? `Para llevar · ${nombre}` : "Para llevar";
+  }
+  if (pedido.tipo === "delivery") {
+    const nombre = pedido.nombre_cliente?.trim();
+    return nombre ? `Delivery · ${nombre}` : "Delivery";
+  }
+  const mesa = one(pedido.mesas);
+  if (mesa?.numero != null) return `Mesa ${mesa.numero}`;
+  return "Salón";
+}
+
+function parseItemsComanda(items: unknown): ComandaTicketItem[] {
+  if (!Array.isArray(items)) return [];
+  return items as ComandaTicketItem[];
+}
+
+/** Última comanda activa del pedido, lista para imprimir en cocina. */
+async function cargarTicketComandaReciente(
+  supabase: ReturnType<typeof createClient>,
+  pedidoId: string
+): Promise<ComandaTicketData | null> {
+  const { data: comanda } = await supabase
+    .from("comandas")
+    .select(
+      "id, estacion, items, creada_en, pedidos(tipo, nombre_cliente, mesas(numero))"
+    )
+    .eq("pedido_id", pedidoId)
+    .neq("estado", "anulada")
+    .order("creada_en", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  if (!comanda) return null;
+
+  const pedido = one(comanda.pedidos) ?? { tipo: "salon" };
+  const items = parseItemsComanda(comanda.items);
+  if (items.length === 0) return null;
+
+  return {
+    origen: origenComandaTicket(pedido),
+    hora: formatHoraCR(comanda.creada_en as string),
+    estacion: (comanda.estacion as string) || "Cocina",
+    items,
+  };
 }
 
 export async function crearPedido(input: unknown) {
@@ -193,6 +249,7 @@ export async function agregarItemsAPedido(input: unknown) {
   if (modError) return { ok: false as const, error: modError };
 
   // Si el pedido ya fue enviado a cocina, generar comandas solo para los items nuevos
+  let comandaTicket: ComandaTicketData | null = null;
   if (["enviado", "en_preparacion", "servido"].includes(pedido.estado)) {
     const { error: errorComandas } = await supabase.rpc("generar_comandas_para_items", {
       p_pedido_id: pedidoId,
@@ -201,11 +258,16 @@ export async function agregarItemsAPedido(input: unknown) {
     if (errorComandas) {
       return { ok: false as const, error: errorComandas.message };
     }
+    comandaTicket = await cargarTicketComandaReciente(supabase, pedidoId);
   }
 
   revalidatePath("/cocina");
   revalidateRutasPedido(pedido);
-  return { ok: true as const, itemIds: inserted.map((row) => row.id) };
+  return {
+    ok: true as const,
+    itemIds: inserted.map((row) => row.id),
+    comandaTicket,
+  };
 }
 
 export async function enviarPedidoACocina(pedidoId: string) {
@@ -242,9 +304,11 @@ export async function enviarPedidoACocina(pedidoId: string) {
     if (error) return { ok: false as const, error: error.message };
   }
 
+  const comandaTicket = await cargarTicketComandaReciente(supabase, pedidoId);
+
   revalidatePath("/cocina");
   revalidateRutasPedido(pedido);
-  return { ok: true as const };
+  return { ok: true as const, comandaTicket };
 }
 
 export async function actualizarEstadoItem(input: unknown) {
