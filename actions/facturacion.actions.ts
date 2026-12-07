@@ -18,6 +18,16 @@ export interface PagoDivididoInput {
   etiqueta?: string;
 }
 
+function idDesdeRpc(data: unknown): string | null {
+  if (!data) return null;
+  if (typeof data === "string") return data;
+  if (typeof data === "object" && data !== null && "id" in data) {
+    const id = (data as { id?: unknown }).id;
+    return typeof id === "string" ? id : null;
+  }
+  return null;
+}
+
 /**
  * Crea el comprobante interno de cobro (NO es factura electronica fiscal).
  */
@@ -34,10 +44,12 @@ export async function crearComprobante(input: CrearComprobanteInput) {
 
     if (error) return { ok: false as const, error: error.message };
 
+    const comprobanteId = idDesdeRpc(data);
     revalidatePath("/ventas");
     revalidatePath("/pedidos");
     revalidatePath("/cocina");
-    return { ok: true as const, comprobanteId: (data as { id?: string } | null)?.id ?? null };
+    if (comprobanteId) revalidatePath(`/ventas/${comprobanteId}`);
+    return { ok: true as const, comprobanteId };
   } catch (e) {
     const message = e instanceof Error ? e.message : "Error al crear el comprobante";
     return { ok: false as const, error: message };
@@ -74,10 +86,12 @@ export async function crearComprobanteConPagos(input: {
 
     if (error) return { ok: false as const, error: error.message };
 
+    const comprobanteId = idDesdeRpc(data);
     revalidatePath("/ventas");
     revalidatePath("/pedidos");
     revalidatePath("/cocina");
-    return { ok: true as const, comprobanteId: (data as { id?: string } | null)?.id ?? null };
+    if (comprobanteId) revalidatePath(`/ventas/${comprobanteId}`);
+    return { ok: true as const, comprobanteId };
   } catch (e) {
     const message = e instanceof Error ? e.message : "Error al crear el comprobante dividido";
     return { ok: false as const, error: message };

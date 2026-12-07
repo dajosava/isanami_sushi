@@ -187,8 +187,11 @@ export function FormularioCobro({
         }
 
         toast("Comprobante creado", "exito");
-        startNav("Cargando ventas...");
-        router.push("/ventas");
+        const destino = result.comprobanteId
+          ? `/ventas/${result.comprobanteId}?print=1`
+          : "/ventas";
+        startNav("Abriendo comprobante...");
+        router.push(destino);
         router.refresh();
       } catch (e) {
         const message = e instanceof Error ? e.message : "No se pudo completar el cobro";
@@ -231,8 +234,11 @@ export function FormularioCobro({
         }
 
         toast(`Cuenta cobrada en ${pagos.length} pagos`, "exito");
-        startNav("Cargando ventas...");
-        router.push("/ventas");
+        const destino = result.comprobanteId
+          ? `/ventas/${result.comprobanteId}?print=1`
+          : "/ventas";
+        startNav("Abriendo comprobante...");
+        router.push(destino);
         router.refresh();
       } catch (e) {
         const message =

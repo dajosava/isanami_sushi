@@ -11,11 +11,14 @@ import {
 import { getRestauranteConfig } from "@/lib/restaurante/config";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { PrintButton } from "@/components/facturacion/print-button";
+import type { ComprobanteTicketData } from "@/lib/facturacion/comprobante-ticket";
 
 export default async function ComprobanteDetallePage({
   params,
+  searchParams,
 }: {
   params: { facturaId: string };
+  searchParams?: { print?: string };
 }) {
   const supabase = createClient();
 
@@ -47,10 +50,31 @@ export default async function ComprobanteDetallePage({
     mesaNumero,
   });
 
+  const ubicacionParts = [config?.canton, config?.provincia].filter(Boolean);
+  const ticket: ComprobanteTicketData = {
+    nombreComercial: config?.nombre_comercial ?? "Isanami Sushi",
+    ubicacion: ubicacionParts.length ? ubicacionParts.join(", ") : undefined,
+    cedula: config?.cedula_juridica ?? null,
+    numeroComprobante: factura.numero_comprobante,
+    fecha: new Date(factura.fecha_emision).toLocaleString("es-CR"),
+    origen,
+    estado: factura.estado,
+    items: (factura.factura_items ?? []).map((item) => ({
+      cantidad: Number(item.cantidad),
+      nombre: one(item.productos)?.nombre ?? "Producto",
+      monto: Number(item.monto_total),
+    })),
+    subtotal: Number(factura.subtotal),
+    servicio: aplicaServicio ? servicio : null,
+    servicioEtiqueta: SERVICIO_ETIQUETA,
+    total: Number(factura.total_comprobante),
+    medioPago: String(factura.medio_pago ?? ""),
+  };
+
   return (
     <div className="ticket-print-root mx-auto max-w-lg">
       <div className="mb-4 flex justify-end print:hidden">
-        <PrintButton />
+        <PrintButton ticket={ticket} autoPrint={searchParams?.print === "1"} />
       </div>
 
       <Card className="ticket-print-root print:rounded-none print:border-0 print:bg-white print:shadow-none">
@@ -58,56 +82,60 @@ export default async function ComprobanteDetallePage({
           <CardTitle>Comprobante {factura.numero_comprobante}</CardTitle>
         </CardHeader>
         <CardContent className="ticket-print-root print:bg-white print:p-0">
-      <article className="ticket-termico p-2">
-        <div className="mb-6 text-center print:mb-3">
-          <h1 className="font-display text-2xl text-sumi-900">{config?.nombre_comercial ?? "Isanami Sushi"}</h1>
-          <p className="text-sm text-sumi-700">
-            {config?.canton}, {config?.provincia}
-            {config?.cedula_juridica ? ` · ${config.cedula_juridica}` : ""}
-          </p>
-          <p className="mt-2 text-sm font-medium">Comprobante {factura.numero_comprobante}</p>
-          <p className="text-xs text-sumi-700">
-            {new Date(factura.fecha_emision).toLocaleString("es-CR")} · {origen} ·{" "}
-            {factura.estado}
-          </p>
-        </div>
-
-        <ul className="mb-4 space-y-2 text-sm print:mb-2 print:space-y-1">
-          {(factura.factura_items ?? []).map((item, i) => (
-            <li key={i} className="flex justify-between gap-4 print:gap-2">
-              <span>
-                {item.cantidad}x {one(item.productos)?.nombre}
-              </span>
-              <span>{formatColon(Number(item.monto_total))}</span>
-            </li>
-          ))}
-        </ul>
-
-        <div className="space-y-1 border-t border-washi-200 pt-3 text-sm">
-          <div className="flex justify-between">
-            <span>Subtotal</span>
-            <span>{formatColon(Number(factura.subtotal))}</span>
-          </div>
-          {aplicaServicio ? (
-            <div className="flex justify-between">
-              <span>{SERVICIO_ETIQUETA}</span>
-              <span>{formatColon(servicio)}</span>
+          <article className="ticket-termico p-2">
+            <div className="mb-6 text-center print:mb-3">
+              <h1 className="font-display text-2xl text-sumi-900">
+                {config?.nombre_comercial ?? "Isanami Sushi"}
+              </h1>
+              <p className="text-sm text-sumi-700">
+                {config?.canton}, {config?.provincia}
+                {config?.cedula_juridica ? ` · ${config.cedula_juridica}` : ""}
+              </p>
+              <p className="mt-2 text-sm font-medium">
+                Comprobante {factura.numero_comprobante}
+              </p>
+              <p className="text-xs text-sumi-700">
+                {new Date(factura.fecha_emision).toLocaleString("es-CR")} · {origen} ·{" "}
+                {factura.estado}
+              </p>
             </div>
-          ) : null}
-          <div className="flex justify-between font-medium">
-            <span>Total</span>
-            <span>{formatColon(Number(factura.total_comprobante))}</span>
-          </div>
-          <div className="flex justify-between capitalize">
-            <span>Pago</span>
-            <span>{factura.medio_pago}</span>
-          </div>
-        </div>
 
-        <p className="mt-4 text-center text-xs text-sumi-700">
-          Precios con IVA incluido. Comprobante interno de cobro.
-        </p>
-      </article>
+            <ul className="mb-4 space-y-2 text-sm print:mb-2 print:space-y-1">
+              {(factura.factura_items ?? []).map((item, i) => (
+                <li key={i} className="flex justify-between gap-4 print:gap-2">
+                  <span>
+                    {item.cantidad}x {one(item.productos)?.nombre}
+                  </span>
+                  <span>{formatColon(Number(item.monto_total))}</span>
+                </li>
+              ))}
+            </ul>
+
+            <div className="space-y-1 border-t border-washi-200 pt-3 text-sm">
+              <div className="flex justify-between">
+                <span>Subtotal</span>
+                <span>{formatColon(Number(factura.subtotal))}</span>
+              </div>
+              {aplicaServicio ? (
+                <div className="flex justify-between">
+                  <span>{SERVICIO_ETIQUETA}</span>
+                  <span>{formatColon(servicio)}</span>
+                </div>
+              ) : null}
+              <div className="flex justify-between font-medium">
+                <span>Total</span>
+                <span>{formatColon(Number(factura.total_comprobante))}</span>
+              </div>
+              <div className="flex justify-between capitalize">
+                <span>Pago</span>
+                <span>{factura.medio_pago}</span>
+              </div>
+            </div>
+
+            <p className="mt-4 text-center text-xs text-sumi-700">
+              Precios con IVA incluido. Comprobante interno de cobro.
+            </p>
+          </article>
         </CardContent>
       </Card>
     </div>

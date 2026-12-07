@@ -597,14 +597,12 @@ body {
     display: none !important;
   }
 
+  /* Fallback si alguien imprime la página completa (el botón usa iframe 80 mm). */
   .ticket-termico {
-    /* El área imprimible de la impresora no está centrada en el rollo:
-       positivo corre el contenido a la derecha, negativo a la izquierda. */
-    --ticket-desplazamiento: 10mm;
-    width: 100% !important;
-    max-width: none !important;
-    margin: 0 !important;
-    padding: 0 calc(2mm - var(--ticket-desplazamiento)) 0 calc(2mm + var(--ticket-desplazamiento)) !important;
+    width: 72mm !important;
+    max-width: 72mm !important;
+    margin: 0 auto !important;
+    padding: 2mm 3mm !important;
     font-size: 12px;
     color: #000 !important;
   }
@@ -615,7 +613,7 @@ body {
 
   .ticket-print-root {
     max-width: none !important;
-    margin: 0 !important;
+    margin: 0 auto !important;
     padding: 0 !important;
   }
 }
