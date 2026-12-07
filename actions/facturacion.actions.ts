@@ -98,6 +98,20 @@ async function construirTicket(input: {
   };
 }
 
+async function liberarMesaSiPedidoCerrado(pedidoId: string) {
+  const supabase = createClient();
+  const { data: pedido } = await supabase
+    .from("pedidos")
+    .select("estado, mesa_id")
+    .eq("id", pedidoId)
+    .maybeSingle();
+
+  if (pedido?.mesa_id && (pedido.estado === "cerrado" || pedido.estado === "anulado")) {
+    await supabase.from("mesas").update({ estado: "libre" }).eq("id", pedido.mesa_id);
+    revalidatePath(`/pedidos/${pedido.mesa_id}`);
+  }
+}
+
 function revalidateCobro(pedidoId: string, comprobanteId: string | null) {
   revalidatePath("/ventas");
   revalidatePath("/pedidos");
@@ -123,6 +137,7 @@ export async function crearComprobante(input: CrearComprobanteInput) {
     if (error) return { ok: false as const, error: error.message };
 
     const comprobanteId = idDesdeRpc(data);
+    await liberarMesaSiPedidoCerrado(input.pedidoId);
     revalidateCobro(input.pedidoId, comprobanteId);
     return { ok: true as const, comprobanteId };
   } catch (e) {
@@ -162,6 +177,7 @@ export async function crearComprobanteConPagos(input: {
     if (error) return { ok: false as const, error: error.message };
 
     const comprobanteId = idDesdeRpc(data);
+    await liberarMesaSiPedidoCerrado(input.pedidoId);
     revalidateCobro(input.pedidoId, comprobanteId);
     return { ok: true as const, comprobanteId };
   } catch (e) {
@@ -240,6 +256,9 @@ export async function crearComprobanteParcial(input: {
       aplicaServicio: input.aplicaServicio,
     });
 
+    if (pedidoCerrado) {
+      await liberarMesaSiPedidoCerrado(input.pedidoId);
+    }
     revalidateCobro(input.pedidoId, comprobanteId);
     return {
       ok: true as const,
@@ -257,6 +276,12 @@ export async function anularComprobante(facturaId: string, motivo: string) {
   if (!motivo.trim()) return { ok: false as const, error: "El motivo es obligatorio" };
 
   const supabase = createClient();
+  const { data: facturaPrev } = await supabase
+    .from("facturas")
+    .select("pedido_id, pedidos(mesa_id)")
+    .eq("id", facturaId)
+    .maybeSingle();
+
   const { error } = await supabase.rpc("anular_comprobante_venta", {
     p_factura_id: facturaId,
     p_motivo: motivo.trim(),
@@ -264,7 +289,38 @@ export async function anularComprobante(facturaId: string, motivo: string) {
 
   if (error) return { ok: false as const, error: error.message };
 
+  const pedidoId = facturaPrev?.pedido_id as string | undefined;
+  if (pedidoId) {
+    await liberarMesaSiPedidoCerrado(pedidoId);
+    // Si el RPC dejó la mesa ocupada pero el pedido ya no tiene pendiente, forzar libre
+    const { data: pedido } = await supabase
+      .from("pedidos")
+      .select("id, estado, mesa_id, pedido_items(cantidad, cantidad_cobrada)")
+      .eq("id", pedidoId)
+      .maybeSingle();
+
+    const items = (pedido?.pedido_items ?? []) as {
+      cantidad: number;
+      cantidad_cobrada?: number | null;
+    }[];
+    const quedaPendiente = items.some(
+      (i) => Number(i.cantidad_cobrada ?? 0) < Number(i.cantidad)
+    );
+
+    if (pedido?.mesa_id && !quedaPendiente) {
+      if (pedido.estado !== "cerrado" && pedido.estado !== "anulado") {
+        await supabase
+          .from("pedidos")
+          .update({ estado: "cerrado", cerrado_en: new Date().toISOString() })
+          .eq("id", pedidoId);
+      }
+      await supabase.from("mesas").update({ estado: "libre" }).eq("id", pedido.mesa_id);
+      revalidatePath(`/pedidos/${pedido.mesa_id}`);
+    }
+  }
+
   revalidatePath("/ventas");
+  revalidatePath("/pedidos");
   revalidatePath(`/ventas/${facturaId}`);
   return { ok: true as const };
 }

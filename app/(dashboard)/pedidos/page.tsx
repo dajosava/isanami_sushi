@@ -1,9 +1,13 @@
 import { createClient } from "@/lib/supabase/server";
 import { PedidosMesasClient } from "@/components/pedidos/pedidos-mesas-client";
 import { SectionTitle } from "@/components/ui/section-title";
+import { sincronizarEstadosMesas } from "@/lib/pedidos/sincronizar-mesas";
 
 export default async function PedidosPage() {
   const supabase = createClient();
+
+  // Libera mesas ocupadas sin pedido activo (p. ej. tras un cobro que no actualizó la mesa)
+  await sincronizarEstadosMesas(supabase);
 
   const [{ data: mesas }, { data: pedidosParaLlevar }] = await Promise.all([
     supabase.from("mesas").select("id, numero, zona, capacidad, estado").order("numero"),
