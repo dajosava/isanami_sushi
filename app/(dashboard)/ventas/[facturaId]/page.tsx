@@ -26,7 +26,7 @@ export default async function ComprobanteDetallePage({
     supabase
       .from("facturas")
       .select(
-        "id, numero_comprobante, fecha_emision, medio_pago, subtotal, total_impuesto, total_comprobante, estado, factura_items(cantidad, precio_unitario, monto_total, productos(nombre)), pedidos(tipo, mesas(numero))"
+        "id, numero_comprobante, fecha_emision, medio_pago, subtotal, total_impuesto, total_comprobante, estado, factura_items(cantidad, precio_unitario, monto_total, productos(nombre)), pedidos(tipo, mesas(numero)), pagos(referencia)"
       )
       .eq("id", params.facturaId)
       .maybeSingle(),
@@ -44,6 +44,8 @@ export default async function ComprobanteDetallePage({
       : mesaNumero != null
         ? `Mesa ${mesaNumero}`
         : "—";
+  const pagador =
+    (Array.isArray(factura.pagos) ? factura.pagos[0]?.referencia : null) ?? null;
 
   const aplicaServicio = aplicaServicioMesa(tipoPedido, mesaNumero);
   const servicio = servicioComprobante(Number(factura.subtotal), tipoPedido, {
@@ -69,6 +71,7 @@ export default async function ComprobanteDetallePage({
     servicioEtiqueta: SERVICIO_ETIQUETA,
     total: Number(factura.total_comprobante),
     medioPago: String(factura.medio_pago ?? ""),
+    pagador,
   };
 
   return (
@@ -94,6 +97,9 @@ export default async function ComprobanteDetallePage({
               <p className="mt-2 text-sm font-medium">
                 Comprobante {factura.numero_comprobante}
               </p>
+              {pagador ? (
+                <p className="text-sm font-medium text-sumi-800">Pago: {pagador}</p>
+              ) : null}
               <p className="text-xs text-sumi-700">
                 {new Date(factura.fecha_emision).toLocaleString("es-CR")} · {origen} ·{" "}
                 {factura.estado}

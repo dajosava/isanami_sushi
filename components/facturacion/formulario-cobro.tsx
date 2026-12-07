@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -9,8 +9,9 @@ import { useToast } from "@/components/ui/toast";
 import { formatColon } from "@/lib/utils";
 import { LoadingOverlay } from "@/components/ui/page-loader";
 import { useNavigationLoading } from "@/components/providers/navigation-progress";
-import { crearComprobante, crearComprobanteConPagos } from "@/actions/facturacion.actions";
+import { crearComprobante, crearComprobanteParcial } from "@/actions/facturacion.actions";
 import { montoServicio } from "@/lib/facturacion/calcular-cuenta";
+import { imprimirComprobante } from "@/lib/facturacion/imprimir-comprobante-cliente";
 
 type MedioPago = "efectivo" | "tarjeta" | "sinpe" | "mixto";
 
@@ -19,14 +20,21 @@ export type LineaCobro = {
   nombre: string;
   cantidad: number;
   precioUnitario: number;
+  cantidadCobrada?: number;
+};
+
+export type PagoParcialGuardado = {
+  comprobanteId: string;
+  numeroComprobante?: string | null;
+  etiqueta: string;
+  metodo: string;
+  monto: number;
+  detalle?: string | null;
 };
 
 type ItemRestante = LineaCobro & { cantidadRestante: number };
 
-type PagoPersona = {
-  etiqueta: string;
-  metodo: MedioPago;
-  monto: number;
+type PagoPersonaLocal = PagoParcialGuardado & {
   detalle: string;
 };
 
@@ -34,37 +42,68 @@ function redondear(n: number) {
   return Math.round(n * 100) / 100;
 }
 
+function lineasARestantes(lineas: LineaCobro[]): ItemRestante[] {
+  return lineas
+    .map((l) => ({
+      ...l,
+      cantidadRestante: Math.max(0, l.cantidad - (l.cantidadCobrada ?? 0)),
+    }))
+    .filter((l) => l.cantidadRestante > 0);
+}
+
 export function FormularioCobro({
   pedidoId,
   total,
   aplicaServicio,
   lineas,
+  origen,
+  pagosPrevios = [],
 }: {
   pedidoId: string;
   total: number;
   aplicaServicio: boolean;
   lineas: LineaCobro[];
+  origen: string;
+  pagosPrevios?: PagoParcialGuardado[];
 }) {
   const router = useRouter();
   const { toast } = useToast();
   const { start: startNav } = useNavigationLoading();
   const [pending, startTransition] = useTransition();
 
-  const [cuentasSeparadas, setCuentasSeparadas] = useState(false);
+  const hayParciales = pagosPrevios.length > 0;
+  const [cuentasSeparadas, setCuentasSeparadas] = useState(hayParciales);
 
   // Cobro simple
   const [medioPago, setMedioPago] = useState<MedioPago>("efectivo");
   const [montoRecibido, setMontoRecibido] = useState(String(Math.ceil(total)));
 
   // Cuentas separadas
-  const [restantes, setRestantes] = useState<ItemRestante[]>(() =>
-    lineas.map((l) => ({ ...l, cantidadRestante: l.cantidad }))
-  );
+  const [restantes, setRestantes] = useState<ItemRestante[]>(() => lineasARestantes(lineas));
   const [seleccion, setSeleccion] = useState<Record<string, number>>({});
-  const [etiqueta, setEtiqueta] = useState("Persona 1");
+  const [etiqueta, setEtiqueta] = useState(`Persona ${pagosPrevios.length + 1}`);
   const [metodoPersona, setMetodoPersona] = useState<MedioPago>("efectivo");
   const [recibidoPersona, setRecibidoPersona] = useState("");
-  const [pagos, setPagos] = useState<PagoPersona[]>([]);
+  const [pagos, setPagos] = useState<PagoPersonaLocal[]>(() =>
+    pagosPrevios.map((p) => ({
+      ...p,
+      detalle: p.detalle ?? "",
+    }))
+  );
+
+  useEffect(() => {
+    setRestantes(lineasARestantes(lineas));
+  }, [lineas]);
+
+  useEffect(() => {
+    setPagos(
+      pagosPrevios.map((p) => ({
+        ...p,
+        detalle: p.detalle ?? "",
+      }))
+    );
+    if (pagosPrevios.length > 0) setCuentasSeparadas(true);
+  }, [pagosPrevios]);
 
   const recibidoSimple = Number(montoRecibido) || 0;
   const vueltoSimple = useMemo(
@@ -118,6 +157,12 @@ export function FormularioCobro({
     setRecibidoPersona(String(Math.ceil(totalRestanteItems)));
   }
 
+  function limpiarSeleccionLocal() {
+    setSeleccion({});
+    setRecibidoPersona("");
+    setMetodoPersona("efectivo");
+  }
+
   function registrarPersona() {
     if (totalPersona <= 0) {
       toast("Selecciona al menos un producto para esta persona", "peligro");
@@ -130,40 +175,85 @@ export function FormularioCobro({
       return;
     }
 
-    const detalleParts: string[] = [];
-    const nextRestantes = restantes.map((item) => {
-      const qty = seleccion[item.id] ?? 0;
-      if (qty > 0) {
-        detalleParts.push(`${qty}x ${item.nombre}`);
-        return { ...item, cantidadRestante: item.cantidadRestante - qty };
-      }
-      return item;
-    });
+    const itemsSeleccionados = itemsPendientes
+      .map((item) => {
+        const qty = seleccion[item.id] ?? 0;
+        if (qty <= 0) return null;
+        return {
+          pedidoItemId: item.id,
+          cantidad: qty,
+          nombre: item.nombre,
+          precioUnitario: item.precioUnitario,
+        };
+      })
+      .filter((x): x is NonNullable<typeof x> => x != null);
 
+    if (itemsSeleccionados.length === 0) {
+      toast("Selecciona al menos un producto para esta persona", "peligro");
+      return;
+    }
+
+    const detalleParts = itemsSeleccionados.map((i) => `${i.cantidad}x ${i.nombre}`);
     const nombre = etiqueta.trim() || `Persona ${pagos.length + 1}`;
-    setPagos((prev) => [
-      ...prev,
-      {
-        etiqueta: nombre,
-        metodo: metodoPersona,
-        monto: totalPersona,
-        detalle: detalleParts.join(", "),
-      },
-    ]);
-    setRestantes(nextRestantes);
-    setSeleccion({});
-    setEtiqueta(`Persona ${pagos.length + 2}`);
-    setMetodoPersona("efectivo");
-    setRecibidoPersona("");
-    toast(`${nombre}: ${formatColon(totalPersona)} registrado`, "exito");
-  }
 
-  function reiniciarSeparadas() {
-    setRestantes(lineas.map((l) => ({ ...l, cantidadRestante: l.cantidad })));
-    setSeleccion({});
-    setPagos([]);
-    setEtiqueta("Persona 1");
-    setRecibidoPersona("");
+    startTransition(async () => {
+      try {
+        const result = await crearComprobanteParcial({
+          pedidoId,
+          medioPago: metodoPersona,
+          montoRecibido: recibido,
+          etiqueta: nombre,
+          items: itemsSeleccionados,
+          origen,
+          aplicaServicio,
+        });
+
+        if (!result?.ok) {
+          toast(result?.error ?? "No se pudo guardar el pago de esta persona", "peligro");
+          return;
+        }
+
+        if (result.ticket) {
+          imprimirComprobante(result.ticket);
+        }
+
+        const nextRestantes = restantes.map((item) => {
+          const qty = seleccion[item.id] ?? 0;
+          if (qty > 0) {
+            return { ...item, cantidadRestante: item.cantidadRestante - qty };
+          }
+          return item;
+        });
+
+        setPagos((prev) => [
+          ...prev,
+          {
+            comprobanteId: result.comprobanteId,
+            numeroComprobante: result.ticket?.numeroComprobante,
+            etiqueta: nombre,
+            metodo: metodoPersona,
+            monto: totalPersona,
+            detalle: detalleParts.join(", "),
+          },
+        ]);
+        setRestantes(nextRestantes);
+        setEtiqueta(`Persona ${pagos.length + 2}`);
+        limpiarSeleccionLocal();
+        toast(`${nombre}: ${formatColon(totalPersona)} guardado e impreso`, "exito");
+
+        if (result.pedidoCerrado) {
+          startNav("Cuenta cerrada...");
+          router.push(`/ventas/${result.comprobanteId}`);
+          router.refresh();
+        } else {
+          router.refresh();
+        }
+      } catch (e) {
+        const message =
+          e instanceof Error ? e.message : "No se pudo guardar el pago de esta persona";
+        toast(message, "peligro");
+      }
+    });
   }
 
   function cobrarSimple(e: React.FormEvent) {
@@ -200,55 +290,6 @@ export function FormularioCobro({
     });
   }
 
-  function finalizarSeparadas() {
-    if (itemsPendientes.length > 0) {
-      toast("Aún quedan productos sin asignar", "peligro");
-      return;
-    }
-    if (pagos.length === 0) {
-      toast("Registra al menos un pago", "peligro");
-      return;
-    }
-    if (Math.abs(totalPagado - total) > 0.05) {
-      toast(
-        `La suma de pagos (${formatColon(totalPagado)}) no cubre el total (${formatColon(total)})`,
-        "peligro"
-      );
-      return;
-    }
-
-    startTransition(async () => {
-      try {
-        const result = await crearComprobanteConPagos({
-          pedidoId,
-          pagos: pagos.map((p) => ({
-            metodo: p.metodo,
-            monto: p.monto,
-            etiqueta: `${p.etiqueta}: ${p.detalle}`,
-          })),
-        });
-
-        if (!result?.ok) {
-          toast(result?.error ?? "No se pudo completar el cobro dividido", "peligro");
-          return;
-        }
-
-        toast(`Cuenta cobrada en ${pagos.length} pagos`, "exito");
-        const destino = result.comprobanteId
-          ? `/ventas/${result.comprobanteId}?print=1`
-          : "/ventas";
-        startNav("Abriendo comprobante...");
-        router.push(destino);
-        router.refresh();
-      } catch (e) {
-        const message =
-          e instanceof Error ? e.message : "No se pudo completar el cobro dividido";
-        toast(message, "peligro");
-      }
-    });
-  }
-
-  // Prefill recibido when selection changes
   function onSeleccionChange(itemId: string, qty: number, max: number) {
     setQty(itemId, qty, max);
   }
@@ -265,15 +306,25 @@ export function FormularioCobro({
           <input
             type="checkbox"
             checked={cuentasSeparadas}
+            disabled={hayParciales || pagos.length > 0}
             onChange={(e) => {
               const on = e.target.checked;
               setCuentasSeparadas(on);
-              if (on) reiniciarSeparadas();
+              if (on) {
+                setRestantes(lineasARestantes(lineas));
+                limpiarSeleccionLocal();
+                setEtiqueta("Persona 1");
+              }
             }}
             className="h-4 w-4 accent-vermillion"
           />
-          Cuentas separadas (cada quien elige qué paga)
+          Cuentas separadas (cada quien paga e imprime su ticket)
         </label>
+        {hayParciales || pagos.length > 0 ? (
+          <p className="text-xs text-sumi-600">
+            Ya hay pagos guardados en esta cuenta; continúa cobrando el pendiente.
+          </p>
+        ) : null}
 
         {!cuentasSeparadas ? (
           <form onSubmit={cobrarSimple} className="space-y-4">
@@ -311,7 +362,7 @@ export function FormularioCobro({
             </div>
 
             <Button type="submit" className="min-h-11 w-full" disabled={pending}>
-              {pending ? "Procesando..." : "Cobrar"}
+              {pending ? "Procesando..." : "Cobrar e imprimir"}
             </Button>
           </form>
         ) : (
@@ -319,10 +370,12 @@ export function FormularioCobro({
             <div className="rounded-md border border-gold/25 bg-washi/50 px-3 py-2 text-sm">
               <div className="flex justify-between">
                 <span>Total cuenta</span>
-                <span className="tabular-nums font-medium">{formatColon(total)}</span>
+                <span className="tabular-nums font-medium">
+                  {formatColon(redondear(totalPagado + totalRestanteItems))}
+                </span>
               </div>
               <div className="flex justify-between text-sumi-700">
-                <span>Ya asignado</span>
+                <span>Ya cobrado</span>
                 <span className="tabular-nums">{formatColon(totalPagado)}</span>
               </div>
               <div className="flex justify-between font-medium text-vermillion">
@@ -333,11 +386,11 @@ export function FormularioCobro({
 
             {pagos.length > 0 ? (
               <div className="space-y-2">
-                <p className="text-sm font-medium">Pagos registrados</p>
+                <p className="text-sm font-medium">Pagos guardados</p>
                 <ul className="space-y-1.5 text-sm">
-                  {pagos.map((p, i) => (
+                  {pagos.map((p) => (
                     <li
-                      key={i}
+                      key={p.comprobanteId}
                       className="rounded-md border border-gold/20 bg-white/60 px-3 py-2"
                     >
                       <div className="flex justify-between gap-2 font-medium">
@@ -345,18 +398,13 @@ export function FormularioCobro({
                         <span className="tabular-nums">{formatColon(p.monto)}</span>
                       </div>
                       <p className="text-xs text-sumi-600">
-                        {p.metodo} · {p.detalle}
+                        {p.numeroComprobante ? `${p.numeroComprobante} · ` : ""}
+                        {p.metodo}
+                        {p.detalle ? ` · ${p.detalle}` : ""}
                       </p>
                     </li>
                   ))}
                 </ul>
-                <button
-                  type="button"
-                  className="text-xs text-sumi-600 underline-offset-2 hover:underline"
-                  onClick={reiniciarSeparadas}
-                >
-                  Reiniciar división
-                </button>
               </div>
             ) : null}
 
@@ -377,7 +425,8 @@ export function FormularioCobro({
                 </div>
 
                 <p className="text-xs text-sumi-600">
-                  Marca qué productos (y cantidades) paga esta persona. Se descuenta del total.
+                  Marca qué productos paga esta persona. Al confirmar se guarda el cobro y se
+                  imprime su ticket.
                 </p>
 
                 <ul className="space-y-2">
@@ -495,21 +544,23 @@ export function FormularioCobro({
                   disabled={pending || totalPersona <= 0}
                   onClick={registrarPersona}
                 >
-                  Registrar pago de esta persona
+                  {pending ? "Guardando..." : "Cobrar e imprimir esta persona"}
                 </Button>
               </div>
             ) : (
               <div className="space-y-3">
                 <p className="text-sm text-wasabi-500">
-                  Todos los productos ya están asignados. Puedes finalizar el cobro.
+                  Toda la cuenta ya está cobrada{pagos.length ? ` (${pagos.length} tickets)` : ""}.
                 </p>
                 <Button
                   type="button"
                   className="min-h-11 w-full"
-                  disabled={pending}
-                  onClick={finalizarSeparadas}
+                  onClick={() => {
+                    startNav("Volviendo a pedidos...");
+                    router.push("/pedidos");
+                  }}
                 >
-                  {pending ? "Procesando..." : `Finalizar cobro (${pagos.length} pagos)`}
+                  Volver a pedidos
                 </Button>
               </div>
             )}

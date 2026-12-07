@@ -2,6 +2,9 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
+import { getRestauranteConfig } from "@/lib/restaurante/config";
+import { SERVICIO_ETIQUETA } from "@/lib/facturacion/calcular-cuenta";
+import type { ComprobanteTicketData } from "@/lib/facturacion/comprobante-ticket";
 
 type MedioPago = "efectivo" | "tarjeta" | "sinpe" | "mixto";
 
@@ -18,6 +21,13 @@ export interface PagoDivididoInput {
   etiqueta?: string;
 }
 
+export type ItemCobroParcialInput = {
+  pedidoItemId: string;
+  cantidad: number;
+  nombre: string;
+  precioUnitario: number;
+};
+
 function idDesdeRpc(data: unknown): string | null {
   if (!data) return null;
   if (typeof data === "string") return data;
@@ -26,6 +36,74 @@ function idDesdeRpc(data: unknown): string | null {
     return typeof id === "string" ? id : null;
   }
   return null;
+}
+
+function facturaDesdeRpc(data: unknown): {
+  id: string;
+  numero_comprobante?: string;
+  fecha_emision?: string;
+  medio_pago?: string;
+  subtotal?: number;
+  total_servicio?: number;
+  total_comprobante?: number;
+  estado?: string;
+} | null {
+  if (!data || typeof data !== "object") return null;
+  const row = data as Record<string, unknown>;
+  if (typeof row.id !== "string") return null;
+  return {
+    id: row.id,
+    numero_comprobante: typeof row.numero_comprobante === "string" ? row.numero_comprobante : undefined,
+    fecha_emision: typeof row.fecha_emision === "string" ? row.fecha_emision : undefined,
+    medio_pago: typeof row.medio_pago === "string" ? row.medio_pago : undefined,
+    subtotal: row.subtotal != null ? Number(row.subtotal) : undefined,
+    total_servicio: row.total_servicio != null ? Number(row.total_servicio) : undefined,
+    total_comprobante: row.total_comprobante != null ? Number(row.total_comprobante) : undefined,
+    estado: typeof row.estado === "string" ? row.estado : undefined,
+  };
+}
+
+async function construirTicket(input: {
+  factura: NonNullable<ReturnType<typeof facturaDesdeRpc>>;
+  items: { cantidad: number; nombre: string; monto: number }[];
+  origen: string;
+  pagador?: string | null;
+  aplicaServicio: boolean;
+}): Promise<ComprobanteTicketData> {
+  const config = await getRestauranteConfig();
+  const ubicacionParts = [config?.canton, config?.provincia].filter(Boolean);
+  const subtotal = input.factura.subtotal ?? input.items.reduce((a, i) => a + i.monto, 0);
+  const servicio = input.aplicaServicio
+    ? (input.factura.total_servicio ?? Math.round(subtotal * 0.1 * 100) / 100)
+    : null;
+  const total =
+    input.factura.total_comprobante ??
+    subtotal + (servicio ?? 0);
+
+  return {
+    nombreComercial: config?.nombre_comercial ?? "Isanami Sushi",
+    ubicacion: ubicacionParts.length ? ubicacionParts.join(", ") : undefined,
+    cedula: config?.cedula_juridica ?? null,
+    numeroComprobante: input.factura.numero_comprobante ?? input.factura.id.slice(0, 8),
+    fecha: new Date(input.factura.fecha_emision ?? Date.now()).toLocaleString("es-CR"),
+    origen: input.origen,
+    estado: input.factura.estado ?? "cobrada",
+    items: input.items,
+    subtotal,
+    servicio,
+    servicioEtiqueta: SERVICIO_ETIQUETA,
+    total,
+    medioPago: String(input.factura.medio_pago ?? ""),
+    pagador: input.pagador ?? null,
+  };
+}
+
+function revalidateCobro(pedidoId: string, comprobanteId: string | null) {
+  revalidatePath("/ventas");
+  revalidatePath("/pedidos");
+  revalidatePath("/cocina");
+  revalidatePath(`/ventas/nueva/${pedidoId}`);
+  if (comprobanteId) revalidatePath(`/ventas/${comprobanteId}`);
 }
 
 /**
@@ -45,10 +123,7 @@ export async function crearComprobante(input: CrearComprobanteInput) {
     if (error) return { ok: false as const, error: error.message };
 
     const comprobanteId = idDesdeRpc(data);
-    revalidatePath("/ventas");
-    revalidatePath("/pedidos");
-    revalidatePath("/cocina");
-    if (comprobanteId) revalidatePath(`/ventas/${comprobanteId}`);
+    revalidateCobro(input.pedidoId, comprobanteId);
     return { ok: true as const, comprobanteId };
   } catch (e) {
     const message = e instanceof Error ? e.message : "Error al crear el comprobante";
@@ -56,7 +131,7 @@ export async function crearComprobante(input: CrearComprobanteInput) {
   }
 }
 
-/** Cobro con uno o varios pagos (cuenta dividida). */
+/** Cobro con uno o varios pagos (cuenta dividida en un solo comprobante). */
 export async function crearComprobanteConPagos(input: {
   pedidoId: string;
   clienteId?: string;
@@ -87,13 +162,93 @@ export async function crearComprobanteConPagos(input: {
     if (error) return { ok: false as const, error: error.message };
 
     const comprobanteId = idDesdeRpc(data);
-    revalidatePath("/ventas");
-    revalidatePath("/pedidos");
-    revalidatePath("/cocina");
-    if (comprobanteId) revalidatePath(`/ventas/${comprobanteId}`);
+    revalidateCobro(input.pedidoId, comprobanteId);
     return { ok: true as const, comprobanteId };
   } catch (e) {
     const message = e instanceof Error ? e.message : "Error al crear el comprobante dividido";
+    return { ok: false as const, error: message };
+  }
+}
+
+/**
+ * Cobra e imprime por persona: guarda un comprobante parcial con los ítems
+ * seleccionados. Si ya no queda nada pendiente, cierra el pedido.
+ */
+export async function crearComprobanteParcial(input: {
+  pedidoId: string;
+  clienteId?: string;
+  medioPago: MedioPago;
+  montoRecibido: number;
+  etiqueta: string;
+  items: ItemCobroParcialInput[];
+  origen: string;
+  aplicaServicio: boolean;
+}) {
+  try {
+    if (!input.items?.length) {
+      return { ok: false as const, error: "Selecciona al menos un producto" };
+    }
+    for (const item of input.items) {
+      if (!item.pedidoItemId || !(item.cantidad > 0)) {
+        return { ok: false as const, error: "Hay un ítem inválido en el cobro parcial" };
+      }
+    }
+    if (!(input.montoRecibido > 0)) {
+      return { ok: false as const, error: "El monto recibido debe ser mayor a cero" };
+    }
+
+    const supabase = createClient();
+    const etiqueta = input.etiqueta.trim().slice(0, 200) || "Persona";
+
+    const { data, error } = await supabase.rpc("crear_comprobante_parcial", {
+      p_pedido_id: input.pedidoId,
+      p_cliente_id: input.clienteId ?? null,
+      p_medio_pago: input.medioPago,
+      p_monto_recibido: input.montoRecibido,
+      p_etiqueta: etiqueta,
+      p_items: input.items.map((i) => ({
+        pedido_item_id: i.pedidoItemId,
+        cantidad: i.cantidad,
+      })),
+    });
+
+    if (error) return { ok: false as const, error: error.message };
+
+    const factura = facturaDesdeRpc(data);
+    const comprobanteId = factura?.id ?? idDesdeRpc(data);
+    if (!factura || !comprobanteId) {
+      return { ok: false as const, error: "No se obtuvo el comprobante creado" };
+    }
+
+    const { data: pedido } = await supabase
+      .from("pedidos")
+      .select("estado")
+      .eq("id", input.pedidoId)
+      .maybeSingle();
+
+    const pedidoCerrado = pedido?.estado === "cerrado";
+
+    const ticket = await construirTicket({
+      factura,
+      items: input.items.map((i) => ({
+        cantidad: i.cantidad,
+        nombre: i.nombre,
+        monto: Math.round(i.cantidad * i.precioUnitario * 100) / 100,
+      })),
+      origen: input.origen,
+      pagador: etiqueta,
+      aplicaServicio: input.aplicaServicio,
+    });
+
+    revalidateCobro(input.pedidoId, comprobanteId);
+    return {
+      ok: true as const,
+      comprobanteId,
+      pedidoCerrado,
+      ticket,
+    };
+  } catch (e) {
+    const message = e instanceof Error ? e.message : "Error al crear el cobro parcial";
     return { ok: false as const, error: message };
   }
 }

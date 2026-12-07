@@ -18,6 +18,8 @@ export type ComprobanteTicketData = {
   servicioEtiqueta?: string;
   total: number;
   medioPago: string;
+  /** Nombre de quien pagó (cuentas separadas). */
+  pagador?: string | null;
 };
 
 function esc(text: string): string {
@@ -135,6 +137,11 @@ export function buildComprobanteTicketHtml(ticket: ComprobanteTicketData): strin
     ${ubicacion}
     ${cedula}
     <p class="numero">Comprobante ${esc(ticket.numeroComprobante)}</p>
+    ${
+      ticket.pagador
+        ? `<p class="meta"><strong>Pago: ${esc(ticket.pagador)}</strong></p>`
+        : ""
+    }
     <p class="meta">${esc(ticket.fecha)} · ${esc(ticket.origen)} · ${esc(ticket.estado)}</p>
     <hr class="sep" />
     <ul class="items">${itemsHtml}</ul>
