@@ -26,6 +26,7 @@ interface CompraRow {
   categoria_gasto?: string | null;
   concepto?: string | null;
   numero_factura_proveedor?: string | null;
+  pagado_desde_caja?: boolean | null;
   proveedores: { nombre: string } | { nombre: string }[] | null;
   compras_items?: CompraItemRow[] | null;
 }
@@ -115,6 +116,11 @@ export function ComprasHistorial({ compras }: { compras: CompraRow[] }) {
                       ? ` · IVA ${ivaPct}% ${formatColon(impuesto)}`
                       : " · sin IVA"}
                   </span>
+                  {compra.pagado_desde_caja ? (
+                    <span className="mt-1 inline-block rounded bg-vermillion/15 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-vermillion">
+                      Caja
+                    </span>
+                  ) : null}
                 </td>
                 <td className="px-4 py-2 capitalize">{compra.estado}</td>
               </tr>

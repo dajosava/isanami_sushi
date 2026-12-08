@@ -122,6 +122,8 @@ export async function registrarCompra(input: {
   /** Subtotal manual (obligatorio si no es mercadería) */
   subtotal?: number;
   concepto?: string;
+  /** Si el total se pagó con efectivo de la caja del turno. */
+  pagadoDesdeCaja?: boolean;
   items?: {
     insumoNombre: string;
     unidadMedidaId: string;
@@ -215,23 +217,38 @@ export async function registrarCompra(input: {
 
   const montos = calcularMontosCompra(subtotalBase, Number(input.impuestoIvaPct));
   const fechaIso = new Date(`${input.fecha}T12:00:00-06:00`).toISOString();
+  const pagadoDesdeCaja = Boolean(input.pagadoDesdeCaja);
+  const ahoraIso = new Date().toISOString();
 
-  const { data: compra, error: errorCompra } = await supabase
+  const insertPayload: Record<string, unknown> = {
+    proveedor_id: proveedor.id,
+    numero_factura_proveedor: input.numeroFacturaProveedor?.trim() || null,
+    fecha: fechaIso,
+    subtotal: montos.subtotal,
+    total_impuesto: montos.totalImpuesto,
+    impuesto_iva_pct: Number(input.impuestoIvaPct),
+    total: montos.total,
+    categoria_gasto: input.categoriaGasto,
+    concepto,
+    estado: "recibida",
+    pagado_desde_caja: pagadoDesdeCaja,
+    pagado_desde_caja_en: pagadoDesdeCaja ? ahoraIso : null,
+  };
+
+  let { data: compra, error: errorCompra } = await supabase
     .from("compras")
-    .insert({
-      proveedor_id: proveedor.id,
-      numero_factura_proveedor: input.numeroFacturaProveedor?.trim() || null,
-      fecha: fechaIso,
-      subtotal: montos.subtotal,
-      total_impuesto: montos.totalImpuesto,
-      impuesto_iva_pct: Number(input.impuestoIvaPct),
-      total: montos.total,
-      categoria_gasto: input.categoriaGasto,
-      concepto,
-      estado: "recibida",
-    })
+    .insert(insertPayload)
     .select()
     .single();
+
+  // Si la migración 0043 aún no está aplicada, reintentar sin las columnas nuevas
+  if (errorCompra && /pagado_desde_caja/i.test(errorCompra.message)) {
+    delete insertPayload.pagado_desde_caja;
+    delete insertPayload.pagado_desde_caja_en;
+    const retry = await supabase.from("compras").insert(insertPayload).select().single();
+    compra = retry.data;
+    errorCompra = retry.error;
+  }
 
   if (errorCompra || !compra) {
     return { ok: false as const, error: errorCompra?.message ?? "No se pudo registrar la compra" };
@@ -253,6 +270,7 @@ export async function registrarCompra(input: {
 
   revalidatePath("/inventario/compras");
   revalidatePath("/inventario/insumos");
+  revalidatePath("/contabilidad/cierres");
   return { ok: true as const, compraId: compra.id };
 }
 

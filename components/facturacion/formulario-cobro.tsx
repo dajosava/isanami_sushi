@@ -1,6 +1,13 @@
 "use client";
 
-import { useEffect, useMemo, useState, useTransition } from "react";
+import {
+  useEffect,
+  useMemo,
+  useState,
+  useTransition,
+  type Dispatch,
+  type SetStateAction,
+} from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -10,8 +17,20 @@ import { formatColon } from "@/lib/utils";
 import { LoadingOverlay } from "@/components/ui/page-loader";
 import { useNavigationLoading } from "@/components/providers/navigation-progress";
 import { crearComprobante, crearComprobanteParcial } from "@/actions/facturacion.actions";
-import { montoServicio } from "@/lib/facturacion/calcular-cuenta";
+import {
+  IVA_ELECTRONICA_ETIQUETA,
+  montoServicio,
+  totalConFacturaElectronica,
+} from "@/lib/facturacion/calcular-cuenta";
 import { imprimirComprobante } from "@/lib/facturacion/imprimir-comprobante-cliente";
+import {
+  DESGLOSE_MIXTO_VACIO,
+  ETIQUETA_MEDIO,
+  sumaDesgloseMixto,
+  validarDesgloseMixto,
+  type DesgloseMixtoState,
+  type MedioPagoAtomico,
+} from "@/lib/facturacion/pago-mixto";
 
 type MedioPago = "efectivo" | "tarjeta" | "sinpe" | "mixto";
 
@@ -73,10 +92,12 @@ export function FormularioCobro({
 
   const hayParciales = pagosPrevios.length > 0;
   const [cuentasSeparadas, setCuentasSeparadas] = useState(hayParciales);
+  const [facturaElectronica, setFacturaElectronica] = useState(false);
 
   // Cobro simple
   const [medioPago, setMedioPago] = useState<MedioPago>("efectivo");
   const [montoRecibido, setMontoRecibido] = useState(String(Math.ceil(total)));
+  const [desgloseMixto, setDesgloseMixto] = useState<DesgloseMixtoState>(DESGLOSE_MIXTO_VACIO);
 
   // Cuentas separadas
   const [restantes, setRestantes] = useState<ItemRestante[]>(() => lineasARestantes(lineas));
@@ -84,6 +105,8 @@ export function FormularioCobro({
   const [etiqueta, setEtiqueta] = useState(`Persona ${pagosPrevios.length + 1}`);
   const [metodoPersona, setMetodoPersona] = useState<MedioPago>("efectivo");
   const [recibidoPersona, setRecibidoPersona] = useState("");
+  const [desgloseMixtoPersona, setDesgloseMixtoPersona] =
+    useState<DesgloseMixtoState>(DESGLOSE_MIXTO_VACIO);
   const [pagos, setPagos] = useState<PagoPersonaLocal[]>(() =>
     pagosPrevios.map((p) => ({
       ...p,
@@ -105,11 +128,22 @@ export function FormularioCobro({
     if (pagosPrevios.length > 0) setCuentasSeparadas(true);
   }, [pagosPrevios]);
 
-  const recibidoSimple = Number(montoRecibido) || 0;
+  const ivaSimple = facturaElectronica ? totalConFacturaElectronica(total).iva : 0;
+  const totalACobrar = facturaElectronica ? totalConFacturaElectronica(total).total : total;
+
+  const sumaMixtoSimple = useMemo(() => sumaDesgloseMixto(desgloseMixto), [desgloseMixto]);
+  const recibidoSimple =
+    medioPago === "mixto" ? sumaMixtoSimple : Number(montoRecibido) || 0;
   const vueltoSimple = useMemo(
-    () => Math.max(0, recibidoSimple - total),
-    [recibidoSimple, total]
+    () => Math.max(0, recibidoSimple - totalACobrar),
+    [recibidoSimple, totalACobrar]
   );
+
+  useEffect(() => {
+    if (medioPago !== "mixto") {
+      setMontoRecibido(String(Math.ceil(totalACobrar)));
+    }
+  }, [totalACobrar, medioPago]);
 
   const itemsPendientes = useMemo(
     () => restantes.filter((i) => i.cantidadRestante > 0),
@@ -126,7 +160,13 @@ export function FormularioCobro({
   }, [itemsPendientes, seleccion]);
 
   const servicioSeleccionado = aplicaServicio ? montoServicio(subtotalSeleccionado) : 0;
-  const totalPersona = redondear(subtotalSeleccionado + servicioSeleccionado);
+  const totalPersonaBase = redondear(subtotalSeleccionado + servicioSeleccionado);
+  const ivaPersona = facturaElectronica
+    ? totalConFacturaElectronica(totalPersonaBase).iva
+    : 0;
+  const totalPersona = facturaElectronica
+    ? totalConFacturaElectronica(totalPersonaBase).total
+    : totalPersonaBase;
 
   const totalPagado = useMemo(
     () => redondear(pagos.reduce((acc, p) => acc + p.monto, 0)),
@@ -141,7 +181,10 @@ export function FormularioCobro({
     [restantes]
   );
   const servicioRestante = aplicaServicio ? montoServicio(subtotalRestanteItems) : 0;
-  const totalRestanteItems = redondear(subtotalRestanteItems + servicioRestante);
+  const totalRestanteBase = redondear(subtotalRestanteItems + servicioRestante);
+  const totalRestanteItems = facturaElectronica
+    ? totalConFacturaElectronica(totalRestanteBase).total
+    : totalRestanteBase;
 
   function setQty(itemId: string, qty: number, max: number) {
     const n = Math.max(0, Math.min(max, Math.floor(qty)));
@@ -154,13 +197,58 @@ export function FormularioCobro({
       next[item.id] = item.cantidadRestante;
     }
     setSeleccion(next);
-    setRecibidoPersona(String(Math.ceil(totalRestanteItems)));
+    const base = redondear(subtotalRestanteItems + servicioRestante);
+    const cobro = facturaElectronica ? totalConFacturaElectronica(base).total : base;
+    setRecibidoPersona(String(Math.ceil(cobro)));
   }
 
   function limpiarSeleccionLocal() {
     setSeleccion({});
     setRecibidoPersona("");
     setMetodoPersona("efectivo");
+    setDesgloseMixtoPersona(DESGLOSE_MIXTO_VACIO);
+  }
+
+  function setParteMixto(
+    setter: Dispatch<SetStateAction<DesgloseMixtoState>>,
+    metodo: MedioPagoAtomico,
+    valor: string
+  ) {
+    setter((prev) => ({ ...prev, [metodo]: valor }));
+  }
+
+  function camposDesgloseMixto(
+    desglose: DesgloseMixtoState,
+    onChange: (metodo: MedioPagoAtomico, valor: string) => void,
+    totalRef: number
+  ) {
+    return (
+      <div className="space-y-2 rounded-md border border-gold/25 bg-washi/40 p-3">
+        <p className="text-xs font-medium text-sumi-800">
+          Indicá cuánto se paga con cada método (deben sumar al menos{" "}
+          {formatColon(totalRef)})
+        </p>
+        {(["efectivo", "tarjeta", "sinpe"] as const).map((metodo) => (
+          <div key={metodo}>
+            <label className="mb-1 block text-xs font-medium">{ETIQUETA_MEDIO[metodo]}</label>
+            <Input
+              type="number"
+              inputMode="decimal"
+              min={0}
+              step="1"
+              value={desglose[metodo]}
+              onChange={(e) => onChange(metodo, e.target.value)}
+              placeholder="0"
+              className="min-h-10"
+            />
+          </div>
+        ))}
+        <div className="flex justify-between text-xs font-medium text-sumi-800">
+          <span>Suma desglose</span>
+          <span className="tabular-nums">{formatColon(sumaDesgloseMixto(desglose))}</span>
+        </div>
+      </div>
+    );
   }
 
   function registrarPersona() {
@@ -169,8 +257,18 @@ export function FormularioCobro({
       return;
     }
 
-    const recibido = Number(recibidoPersona) || 0;
-    if (recibido < totalPersona) {
+    let recibido = Number(recibidoPersona) || 0;
+    let desgloseParaGuardar: { metodo: MedioPagoAtomico; monto: number }[] | undefined;
+
+    if (metodoPersona === "mixto") {
+      const validacion = validarDesgloseMixto(desgloseMixtoPersona, totalPersona);
+      if (!validacion.ok) {
+        toast(validacion.error, "peligro");
+        return;
+      }
+      recibido = validacion.suma;
+      desgloseParaGuardar = validacion.partes;
+    } else if (recibido < totalPersona) {
       toast("El monto recibido es menor a lo que paga esta persona", "peligro");
       return;
     }
@@ -206,6 +304,8 @@ export function FormularioCobro({
           items: itemsSeleccionados,
           origen,
           aplicaServicio,
+          facturaElectronica,
+          desgloseMixto: desgloseParaGuardar,
         });
 
         if (!result?.ok) {
@@ -258,7 +358,19 @@ export function FormularioCobro({
 
   function cobrarSimple(e: React.FormEvent) {
     e.preventDefault();
-    if (recibidoSimple < total) {
+
+    let monto = recibidoSimple;
+    let desgloseParaGuardar: { metodo: MedioPagoAtomico; monto: number }[] | undefined;
+
+    if (medioPago === "mixto") {
+      const validacion = validarDesgloseMixto(desgloseMixto, totalACobrar);
+      if (!validacion.ok) {
+        toast(validacion.error, "peligro");
+        return;
+      }
+      monto = validacion.suma;
+      desgloseParaGuardar = validacion.partes;
+    } else if (monto < totalACobrar) {
       toast("El monto recibido es menor al total", "peligro");
       return;
     }
@@ -268,7 +380,9 @@ export function FormularioCobro({
         const result = await crearComprobante({
           pedidoId,
           medioPago,
-          montoRecibido: recibidoSimple,
+          montoRecibido: monto,
+          facturaElectronica,
+          desgloseMixto: desgloseParaGuardar,
         });
 
         if (!result?.ok) {
@@ -294,7 +408,12 @@ export function FormularioCobro({
     setQty(itemId, qty, max);
   }
 
-  const recibidoPersonaNum = Number(recibidoPersona) || 0;
+  const sumaMixtoPersona = useMemo(
+    () => sumaDesgloseMixto(desgloseMixtoPersona),
+    [desgloseMixtoPersona]
+  );
+  const recibidoPersonaNum =
+    metodoPersona === "mixto" ? sumaMixtoPersona : Number(recibidoPersona) || 0;
   const vueltoPersona = Math.max(0, recibidoPersonaNum - totalPersona);
 
   return (
@@ -302,6 +421,32 @@ export function FormularioCobro({
       {pending ? <LoadingOverlay label="Procesando cobro..." /> : null}
 
       <div className="mt-4 space-y-4 border-t border-washi-200 pt-4 text-sumi-900">
+        <label className="flex items-center gap-2 text-sm font-medium">
+          <input
+            type="checkbox"
+            checked={facturaElectronica}
+            onChange={(e) => setFacturaElectronica(e.target.checked)}
+            className="h-4 w-4 accent-vermillion"
+          />
+          Factura electrónica
+        </label>
+        {facturaElectronica ? (
+          <div className="rounded-md border border-gold/25 bg-washi/50 px-3 py-2 text-sm">
+            <div className="flex justify-between text-sumi-700">
+              <span>Base</span>
+              <span className="tabular-nums">{formatColon(total)}</span>
+            </div>
+            <div className="flex justify-between text-sumi-700">
+              <span>{IVA_ELECTRONICA_ETIQUETA}</span>
+              <span className="tabular-nums">{formatColon(ivaSimple)}</span>
+            </div>
+            <div className="flex justify-between font-medium text-vermillion">
+              <span>Total con IVA</span>
+              <span className="tabular-nums">{formatColon(totalACobrar)}</span>
+            </div>
+          </div>
+        ) : null}
+
         <label className="flex items-center gap-2 text-sm font-medium">
           <input
             type="checkbox"
@@ -332,7 +477,11 @@ export function FormularioCobro({
               <label className="mb-1 block text-sm font-medium text-sumi-900">Medio de pago</label>
               <Select
                 value={medioPago}
-                onChange={(e) => setMedioPago(e.target.value as MedioPago)}
+                onChange={(e) => {
+                  const v = e.target.value as MedioPago;
+                  setMedioPago(v);
+                  if (v !== "mixto") setDesgloseMixto(DESGLOSE_MIXTO_VACIO);
+                }}
               >
                 <option value="efectivo">Efectivo</option>
                 <option value="tarjeta">Tarjeta</option>
@@ -341,20 +490,30 @@ export function FormularioCobro({
               </Select>
             </div>
 
-            <div>
-              <label className="mb-1 block text-sm font-medium text-sumi-900">Monto recibido</label>
-              <Input
-                type="number"
-                inputMode="decimal"
-                min={0}
-                step="1"
-                value={montoRecibido}
-                onChange={(e) => setMontoRecibido(e.target.value)}
-                placeholder="Monto recibido en ₡"
-                className="min-h-11 text-base"
-                required
-              />
-            </div>
+            {medioPago === "mixto" ? (
+              camposDesgloseMixto(
+                desgloseMixto,
+                (metodo, valor) => setParteMixto(setDesgloseMixto, metodo, valor),
+                totalACobrar
+              )
+            ) : (
+              <div>
+                <label className="mb-1 block text-sm font-medium text-sumi-900">
+                  Monto recibido
+                </label>
+                <Input
+                  type="number"
+                  inputMode="decimal"
+                  min={0}
+                  step="1"
+                  value={montoRecibido}
+                  onChange={(e) => setMontoRecibido(e.target.value)}
+                  placeholder="Monto recibido en ₡"
+                  className="min-h-11 text-base"
+                  required
+                />
+              </div>
+            )}
 
             <div className="flex justify-between text-sm font-medium text-sumi-900">
               <span>Vuelto</span>
@@ -490,25 +649,42 @@ export function FormularioCobro({
                       <span className="tabular-nums">{formatColon(servicioSeleccionado)}</span>
                     </div>
                   ) : null}
+                  {facturaElectronica && ivaPersona > 0 ? (
+                    <div className="flex justify-between text-sumi-700">
+                      <span>{IVA_ELECTRONICA_ETIQUETA}</span>
+                      <span className="tabular-nums">{formatColon(ivaPersona)}</span>
+                    </div>
+                  ) : null}
                   <div className="flex justify-between font-medium">
                     <span>Paga esta persona</span>
                     <span className="tabular-nums">{formatColon(totalPersona)}</span>
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  <div>
-                    <label className="mb-1 block text-xs font-medium">Medio</label>
-                    <Select
-                      value={metodoPersona}
-                      onChange={(e) => setMetodoPersona(e.target.value as MedioPago)}
-                    >
-                      <option value="efectivo">Efectivo</option>
-                      <option value="tarjeta">Tarjeta</option>
-                      <option value="sinpe">SINPE</option>
-                      <option value="mixto">Mixto</option>
-                    </Select>
-                  </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium">Medio</label>
+                  <Select
+                    value={metodoPersona}
+                    onChange={(e) => {
+                      const v = e.target.value as MedioPago;
+                      setMetodoPersona(v);
+                      if (v !== "mixto") setDesgloseMixtoPersona(DESGLOSE_MIXTO_VACIO);
+                    }}
+                  >
+                    <option value="efectivo">Efectivo</option>
+                    <option value="tarjeta">Tarjeta</option>
+                    <option value="sinpe">SINPE</option>
+                    <option value="mixto">Mixto</option>
+                  </Select>
+                </div>
+
+                {metodoPersona === "mixto" ? (
+                  camposDesgloseMixto(
+                    desgloseMixtoPersona,
+                    (metodo, valor) => setParteMixto(setDesgloseMixtoPersona, metodo, valor),
+                    totalPersona
+                  )
+                ) : (
                   <div>
                     <label className="mb-1 block text-xs font-medium">Recibido</label>
                     <Input
@@ -529,7 +705,7 @@ export function FormularioCobro({
                       }}
                     />
                   </div>
-                </div>
+                )}
 
                 {totalPersona > 0 ? (
                   <div className="flex justify-between text-xs text-sumi-700">

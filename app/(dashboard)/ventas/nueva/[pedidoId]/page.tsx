@@ -159,7 +159,10 @@ export default async function NuevoComprobantePage({ params }: { params: { pedid
             <span>Total pendiente</span>
             <span>{formatColon(total)}</span>
           </div>
-          <p className="pt-1 text-xs text-sumi-600">Precios con IVA incluido.</p>
+          <p className="pt-1 text-xs text-sumi-600">
+            Precios con IVA incluido. Si marcás Factura electrónica se suma 13% de IVA al
+            total.
+          </p>
         </div>
 
         <FormularioCobro

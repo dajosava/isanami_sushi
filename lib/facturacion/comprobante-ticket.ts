@@ -16,8 +16,14 @@ export type ComprobanteTicketData = {
   subtotal: number;
   servicio?: number | null;
   servicioEtiqueta?: string;
+  /** IVA 13% adicional (factura electrónica). */
+  iva?: number | null;
+  ivaEtiqueta?: string;
+  facturaElectronica?: boolean;
   total: number;
   medioPago: string;
+  /** Desglose cuando el pago es mixto. */
+  desglosePago?: { metodo: string; monto: number }[] | null;
   /** Nombre de quien pagó (cuentas separadas). */
   pagador?: string | null;
 };
@@ -50,6 +56,22 @@ export function buildComprobanteTicketHtml(ticket: ComprobanteTicketData): strin
   const servicio =
     ticket.servicio != null && ticket.servicio > 0
       ? `<div class="fila"><span>${esc(ticket.servicioEtiqueta ?? "Servicio")}</span><span>${esc(colon(ticket.servicio))}</span></div>`
+      : "";
+  const iva =
+    ticket.iva != null && ticket.iva > 0
+      ? `<div class="fila"><span>${esc(ticket.ivaEtiqueta ?? "IVA (13%)")}</span><span>${esc(colon(ticket.iva))}</span></div>`
+      : "";
+  const pieTexto = ticket.facturaElectronica
+    ? "Factura electrónica · IVA 13% incluido en el total."
+    : "Precios con IVA incluido. Comprobante interno de cobro.";
+  const desglose =
+    ticket.desglosePago && ticket.desglosePago.length > 0
+      ? ticket.desglosePago
+          .map(
+            (p) =>
+              `<div class="fila"><span>↳ ${esc(p.metodo)}</span><span>${esc(colon(p.monto))}</span></div>`
+          )
+          .join("")
       : "";
 
   return `<!DOCTYPE html>
@@ -129,6 +151,12 @@ export function buildComprobanteTicketHtml(ticket: ComprobanteTicketData): strin
       font-size: 10px;
       margin: 8px 0 0;
     }
+    .gracias {
+      text-align: center;
+      font-size: 13px;
+      font-weight: 700;
+      margin: 10px 0 0;
+    }
   </style>
 </head>
 <body>
@@ -149,10 +177,13 @@ export function buildComprobanteTicketHtml(ticket: ComprobanteTicketData): strin
     <div class="totales">
       <div class="fila"><span>Subtotal</span><span>${esc(colon(ticket.subtotal))}</span></div>
       ${servicio}
+      ${iva}
       <div class="fila total"><span>Total</span><span>${esc(colon(ticket.total))}</span></div>
       <div class="fila"><span>Pago</span><span>${esc(ticket.medioPago)}</span></div>
+      ${desglose}
     </div>
-    <p class="pie">Precios con IVA incluido. Comprobante interno de cobro.</p>
+    <p class="pie">${pieTexto}</p>
+    <p class="gracias">Gracias por su compra</p>
   </article>
 </body>
 </html>`;

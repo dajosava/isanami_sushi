@@ -3,16 +3,28 @@
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getRestauranteConfig } from "@/lib/restaurante/config";
-import { SERVICIO_ETIQUETA } from "@/lib/facturacion/calcular-cuenta";
+import {
+  IVA_ELECTRONICA_ETIQUETA,
+  SERVICIO_ETIQUETA,
+  totalConFacturaElectronica,
+} from "@/lib/facturacion/calcular-cuenta";
 import type { ComprobanteTicketData } from "@/lib/facturacion/comprobante-ticket";
 
 type MedioPago = "efectivo" | "tarjeta" | "sinpe" | "mixto";
+
+export type PartePagoMixtoInput = {
+  metodo: "efectivo" | "tarjeta" | "sinpe";
+  monto: number;
+};
 
 interface CrearComprobanteInput {
   pedidoId: string;
   clienteId?: string;
   medioPago: MedioPago;
   montoRecibido: number;
+  facturaElectronica?: boolean;
+  /** Si medio es mixto: montos por método (efectivo/tarjeta/sinpe). */
+  desgloseMixto?: PartePagoMixtoInput[];
 }
 
 export interface PagoDivididoInput {
@@ -45,8 +57,10 @@ function facturaDesdeRpc(data: unknown): {
   medio_pago?: string;
   subtotal?: number;
   total_servicio?: number;
+  total_impuesto?: number;
   total_comprobante?: number;
   estado?: string;
+  factura_electronica?: boolean;
 } | null {
   if (!data || typeof data !== "object") return null;
   const row = data as Record<string, unknown>;
@@ -58,9 +72,65 @@ function facturaDesdeRpc(data: unknown): {
     medio_pago: typeof row.medio_pago === "string" ? row.medio_pago : undefined,
     subtotal: row.subtotal != null ? Number(row.subtotal) : undefined,
     total_servicio: row.total_servicio != null ? Number(row.total_servicio) : undefined,
+    total_impuesto: row.total_impuesto != null ? Number(row.total_impuesto) : undefined,
     total_comprobante: row.total_comprobante != null ? Number(row.total_comprobante) : undefined,
     estado: typeof row.estado === "string" ? row.estado : undefined,
+    factura_electronica: Boolean(row.factura_electronica),
   };
+}
+
+/** Aplica IVA 13% sobre subtotal+servicio y marca factura_electronica. */
+async function aplicarFacturaElectronica(comprobanteId: string) {
+  const supabase = createClient();
+  const { data: factura } = await supabase
+    .from("facturas")
+    .select("subtotal, total_servicio")
+    .eq("id", comprobanteId)
+    .maybeSingle();
+
+  if (!factura) return null;
+
+  const base = Number(factura.subtotal ?? 0) + Number(factura.total_servicio ?? 0);
+  const { iva, total } = totalConFacturaElectronica(base);
+
+  const update: Record<string, unknown> = {
+    total_impuesto: iva,
+    total_comprobante: total,
+  };
+  // Columna nueva: si aún no existe en DB, reintentar sin el flag
+  const { error } = await supabase
+    .from("facturas")
+    .update({ ...update, factura_electronica: true })
+    .eq("id", comprobanteId);
+
+  if (error) {
+    await supabase.from("facturas").update(update).eq("id", comprobanteId);
+  }
+
+  return { iva, total, subtotal: Number(factura.subtotal ?? 0), servicio: Number(factura.total_servicio ?? 0) };
+}
+
+async function guardarDesgloseMixto(
+  comprobanteId: string,
+  partes: PartePagoMixtoInput[]
+): Promise<void> {
+  const validas = partes.filter((p) => p.monto > 0 && p.metodo !== ("mixto" as string));
+  if (validas.length < 2) return;
+
+  const supabase = createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  await supabase.from("pagos").delete().eq("factura_id", comprobanteId);
+  await supabase.from("pagos").insert(
+    validas.map((p) => ({
+      factura_id: comprobanteId,
+      metodo: p.metodo,
+      monto: Number(p.monto),
+      recibido_por: user?.id ?? null,
+    }))
+  );
 }
 
 async function construirTicket(input: {
@@ -69,6 +139,8 @@ async function construirTicket(input: {
   origen: string;
   pagador?: string | null;
   aplicaServicio: boolean;
+  facturaElectronica?: boolean;
+  desglosePago?: { metodo: string; monto: number }[];
 }): Promise<ComprobanteTicketData> {
   const config = await getRestauranteConfig();
   const ubicacionParts = [config?.canton, config?.provincia].filter(Boolean);
@@ -76,9 +148,16 @@ async function construirTicket(input: {
   const servicio = input.aplicaServicio
     ? (input.factura.total_servicio ?? Math.round(subtotal * 0.1 * 100) / 100)
     : null;
+  const fe = Boolean(input.facturaElectronica || input.factura.factura_electronica);
+  const iva =
+    fe && input.factura.total_impuesto != null && input.factura.total_impuesto > 0
+      ? input.factura.total_impuesto
+      : fe
+        ? totalConFacturaElectronica(subtotal + (servicio ?? 0)).iva
+        : null;
   const total =
     input.factura.total_comprobante ??
-    subtotal + (servicio ?? 0);
+    subtotal + (servicio ?? 0) + (iva ?? 0);
 
   return {
     nombreComercial: config?.nombre_comercial ?? "Isanami Sushi",
@@ -92,9 +171,13 @@ async function construirTicket(input: {
     subtotal,
     servicio,
     servicioEtiqueta: SERVICIO_ETIQUETA,
+    iva,
+    ivaEtiqueta: IVA_ELECTRONICA_ETIQUETA,
+    facturaElectronica: fe,
     total,
     medioPago: String(input.factura.medio_pago ?? ""),
     pagador: input.pagador ?? null,
+    desglosePago: input.desglosePago,
   };
 }
 
@@ -137,6 +220,12 @@ export async function crearComprobante(input: CrearComprobanteInput) {
     if (error) return { ok: false as const, error: error.message };
 
     const comprobanteId = idDesdeRpc(data);
+    if (comprobanteId && input.facturaElectronica) {
+      await aplicarFacturaElectronica(comprobanteId);
+    }
+    if (comprobanteId && input.medioPago === "mixto" && input.desgloseMixto?.length) {
+      await guardarDesgloseMixto(comprobanteId, input.desgloseMixto);
+    }
     await liberarMesaSiPedidoCerrado(input.pedidoId);
     revalidateCobro(input.pedidoId, comprobanteId);
     return { ok: true as const, comprobanteId };
@@ -199,6 +288,8 @@ export async function crearComprobanteParcial(input: {
   items: ItemCobroParcialInput[];
   origen: string;
   aplicaServicio: boolean;
+  facturaElectronica?: boolean;
+  desgloseMixto?: PartePagoMixtoInput[];
 }) {
   try {
     if (!input.items?.length) {
@@ -230,10 +321,28 @@ export async function crearComprobanteParcial(input: {
 
     if (error) return { ok: false as const, error: error.message };
 
-    const factura = facturaDesdeRpc(data);
+    let factura = facturaDesdeRpc(data);
     const comprobanteId = factura?.id ?? idDesdeRpc(data);
     if (!factura || !comprobanteId) {
       return { ok: false as const, error: "No se obtuvo el comprobante creado" };
+    }
+
+    if (input.facturaElectronica) {
+      const aplicado = await aplicarFacturaElectronica(comprobanteId);
+      if (aplicado) {
+        factura = {
+          ...factura,
+          total_impuesto: aplicado.iva,
+          total_comprobante: aplicado.total,
+          total_servicio: aplicado.servicio,
+          subtotal: aplicado.subtotal,
+          factura_electronica: true,
+        };
+      }
+    }
+
+    if (input.medioPago === "mixto" && input.desgloseMixto?.length) {
+      await guardarDesgloseMixto(comprobanteId, input.desgloseMixto);
     }
 
     const { data: pedido } = await supabase
@@ -254,6 +363,11 @@ export async function crearComprobanteParcial(input: {
       origen: input.origen,
       pagador: etiqueta,
       aplicaServicio: input.aplicaServicio,
+      facturaElectronica: input.facturaElectronica,
+      desglosePago:
+        input.medioPago === "mixto" && input.desgloseMixto?.length
+          ? input.desgloseMixto.map((p) => ({ metodo: p.metodo, monto: p.monto }))
+          : undefined,
     });
 
     if (pedidoCerrado) {

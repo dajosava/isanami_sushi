@@ -5,15 +5,26 @@ import Link from "next/link";
 
 export default async function ComprasPage() {
   const supabase = createClient();
+  const selectConCaja =
+    "id, fecha, subtotal, total_impuesto, impuesto_iva_pct, total, estado, categoria_gasto, concepto, numero_factura_proveedor, pagado_desde_caja, proveedores(nombre), compras_items(cantidad, costo_unitario, insumos(nombre), unidades_medida(nombre, abreviatura))";
+  const selectSinCaja =
+    "id, fecha, subtotal, total_impuesto, impuesto_iva_pct, total, estado, categoria_gasto, concepto, numero_factura_proveedor, proveedores(nombre), compras_items(cantidad, costo_unitario, insumos(nombre), unidades_medida(nombre, abreviatura))";
+
+  const comprasRes = await supabase
+    .from("compras")
+    .select(selectConCaja)
+    .order("fecha", { ascending: false })
+    .limit(50);
+
   const [{ data: compras }, { data: proveedores }, { data: insumos }, { data: unidades }] =
     await Promise.all([
-      supabase
-        .from("compras")
-        .select(
-          "id, fecha, subtotal, total_impuesto, impuesto_iva_pct, total, estado, categoria_gasto, concepto, numero_factura_proveedor, proveedores(nombre), compras_items(cantidad, costo_unitario, insumos(nombre), unidades_medida(nombre, abreviatura))"
-        )
-        .order("fecha", { ascending: false })
-        .limit(50),
+      comprasRes.error
+        ? supabase
+            .from("compras")
+            .select(selectSinCaja)
+            .order("fecha", { ascending: false })
+            .limit(50)
+        : Promise.resolve(comprasRes),
       supabase.from("proveedores").select("id, nombre").order("nombre"),
       supabase.from("insumos").select("id, nombre, unidad_medida_id").order("nombre"),
       supabase.from("unidades_medida").select("id, nombre, abreviatura").order("nombre"),

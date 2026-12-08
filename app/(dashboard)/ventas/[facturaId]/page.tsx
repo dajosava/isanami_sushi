@@ -4,6 +4,7 @@ import { formatColon } from "@/lib/utils";
 import { one } from "@/lib/relations";
 import {
   aplicaServicioMesa,
+  IVA_ELECTRONICA_ETIQUETA,
   servicioComprobante,
   SERVICIO_ETIQUETA,
   type TipoPedidoCuenta,
@@ -22,18 +23,28 @@ export default async function ComprobanteDetallePage({
 }) {
   const supabase = createClient();
 
-  const [{ data: factura, error }, config] = await Promise.all([
-    supabase
-      .from("facturas")
-      .select(
-        "id, numero_comprobante, fecha_emision, medio_pago, subtotal, total_impuesto, total_comprobante, estado, factura_items(cantidad, precio_unitario, monto_total, productos(nombre)), pedidos(tipo, mesas(numero)), pagos(referencia)"
-      )
-      .eq("id", params.facturaId)
-      .maybeSingle(),
+  const selectConFlag =
+        "id, numero_comprobante, fecha_emision, medio_pago, subtotal, total_impuesto, total_servicio, total_comprobante, estado, factura_electronica, factura_items(cantidad, precio_unitario, monto_total, productos(nombre)), pedidos(tipo, mesas(numero)), pagos(metodo, monto, referencia)";
+  const selectSinFlag =
+    "id, numero_comprobante, fecha_emision, medio_pago, subtotal, total_impuesto, total_servicio, total_comprobante, estado, factura_items(cantidad, precio_unitario, monto_total, productos(nombre)), pedidos(tipo, mesas(numero)), pagos(metodo, monto, referencia)";
+
+  const [{ data: facturaRaw, error }, config] = await Promise.all([
+    supabase.from("facturas").select(selectConFlag).eq("id", params.facturaId).maybeSingle(),
     getRestauranteConfig(),
   ]);
 
-  if (error || !factura) notFound();
+  const factura =
+    error || !facturaRaw
+      ? (
+          await supabase
+            .from("facturas")
+            .select(selectSinFlag)
+            .eq("id", params.facturaId)
+            .maybeSingle()
+        ).data
+      : facturaRaw;
+
+  if (!factura) notFound();
 
   const pedido = one(factura.pedidos);
   const tipoPedido = pedido?.tipo as TipoPedidoCuenta | undefined;
@@ -44,13 +55,30 @@ export default async function ComprobanteDetallePage({
       : mesaNumero != null
         ? `Mesa ${mesaNumero}`
         : "—";
-  const pagador =
-    (Array.isArray(factura.pagos) ? factura.pagos[0]?.referencia : null) ?? null;
+  const pagosRows = Array.isArray(factura.pagos) ? factura.pagos : [];
+  const pagador = (pagosRows[0]?.referencia as string | null) ?? null;
+  const desglosePago =
+    String(factura.medio_pago) === "mixto" && pagosRows.length > 1
+      ? pagosRows.map((p) => ({
+          metodo: String((p as { metodo?: string }).metodo ?? ""),
+          monto: Number((p as { monto?: number }).monto ?? 0),
+        }))
+      : null;
 
   const aplicaServicio = aplicaServicioMesa(tipoPedido, mesaNumero);
   const servicio = servicioComprobante(Number(factura.subtotal), tipoPedido, {
     mesaNumero,
+    totalServicioDb:
+      "total_servicio" in factura ? Number(factura.total_servicio) : undefined,
   });
+
+  const facturaElectronica = Boolean(
+    "factura_electronica" in factura && factura.factura_electronica
+  );
+  const iva =
+    facturaElectronica && Number(factura.total_impuesto) > 0
+      ? Number(factura.total_impuesto)
+      : null;
 
   const ubicacionParts = [config?.canton, config?.provincia].filter(Boolean);
   const ticket: ComprobanteTicketData = {
@@ -69,8 +97,12 @@ export default async function ComprobanteDetallePage({
     subtotal: Number(factura.subtotal),
     servicio: aplicaServicio ? servicio : null,
     servicioEtiqueta: SERVICIO_ETIQUETA,
+    iva,
+    ivaEtiqueta: IVA_ELECTRONICA_ETIQUETA,
+    facturaElectronica,
     total: Number(factura.total_comprobante),
     medioPago: String(factura.medio_pago ?? ""),
+    desglosePago,
     pagador,
   };
 
@@ -128,6 +160,12 @@ export default async function ComprobanteDetallePage({
                   <span>{formatColon(servicio)}</span>
                 </div>
               ) : null}
+              {iva != null ? (
+                <div className="flex justify-between">
+                  <span>{IVA_ELECTRONICA_ETIQUETA}</span>
+                  <span>{formatColon(iva)}</span>
+                </div>
+              ) : null}
               <div className="flex justify-between font-medium">
                 <span>Total</span>
                 <span>{formatColon(Number(factura.total_comprobante))}</span>
@@ -136,10 +174,21 @@ export default async function ComprobanteDetallePage({
                 <span>Pago</span>
                 <span>{factura.medio_pago}</span>
               </div>
+              {desglosePago?.map((p, i) => (
+                <div key={i} className="flex justify-between capitalize text-sumi-700">
+                  <span>↳ {p.metodo}</span>
+                  <span>{formatColon(p.monto)}</span>
+                </div>
+              ))}
             </div>
 
             <p className="mt-4 text-center text-xs text-sumi-700">
-              Precios con IVA incluido. Comprobante interno de cobro.
+              {facturaElectronica
+                ? "Factura electrónica · IVA 13% incluido en el total."
+                : "Precios con IVA incluido. Comprobante interno de cobro."}
+            </p>
+            <p className="mt-3 text-center text-sm font-semibold text-sumi-900">
+              Gracias por su compra
             </p>
           </article>
         </CardContent>

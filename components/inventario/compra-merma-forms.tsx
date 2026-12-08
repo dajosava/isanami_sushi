@@ -65,6 +65,7 @@ export function CompraMermaForms({
   const [ivaPct, setIvaPct] = useState<TasaIvaCompra>(13);
   const [concepto, setConcepto] = useState("");
   const [subtotalManual, setSubtotalManual] = useState("");
+  const [pagadoDesdeCaja, setPagadoDesdeCaja] = useState(false);
 
   const [insumoNombre, setInsumoNombre] = useState("");
   const [unidadId, setUnidadId] = useState("");
@@ -122,6 +123,7 @@ export function CompraMermaForms({
         impuestoIvaPct: ivaPct,
         concepto: concepto || undefined,
         subtotal: esMercaderia ? undefined : Number(subtotalManual),
+        pagadoDesdeCaja,
         items: esMercaderia
           ? [
               {
@@ -150,6 +152,7 @@ export function CompraMermaForms({
       setFecha(hoyLocalYYYYMMDD());
       setConcepto("");
       setSubtotalManual("");
+      setPagadoDesdeCaja(false);
       setInsumoNombre("");
       setUnidadId("");
       setCantidadCompra("");
@@ -375,6 +378,21 @@ export function CompraMermaForms({
               <span className="tabular-nums">{formatColon(montosPreview.total)}</span>
             </div>
           </div>
+
+          <label className="flex items-start gap-2 text-sm font-medium text-sumi-900">
+            <input
+              type="checkbox"
+              checked={pagadoDesdeCaja}
+              onChange={(e) => setPagadoDesdeCaja(e.target.checked)}
+              className="mt-0.5 h-4 w-4 accent-vermillion"
+            />
+            <span>
+              Pagado con dinero de la caja
+              <span className="mt-0.5 block text-xs font-normal text-sumi-600">
+                Se resta del efectivo esperado en el cierre de turno para no descuadrar.
+              </span>
+            </span>
+          </label>
 
           <Button type="submit" disabled={pending || !puedeGuardar}>
             Guardar factura

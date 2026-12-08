@@ -2,9 +2,21 @@ export type TipoPedidoCuenta = "salon" | "para_llevar" | "delivery";
 
 export const SERVICIO_PCT = 0.1;
 export const SERVICIO_ETIQUETA = "Servicio (10%)";
+export const IVA_ELECTRONICA_PCT = 0.13;
+export const IVA_ELECTRONICA_ETIQUETA = "IVA (13%)";
 
 function redondearColon(monto: number): number {
   return Math.round(monto * 100) / 100;
+}
+
+/** IVA adicional cuando el cliente pide factura electrónica. */
+export function montoIvaElectronica(base: number): number {
+  return redondearColon(base * IVA_ELECTRONICA_PCT);
+}
+
+export function totalConFacturaElectronica(base: number) {
+  const iva = montoIvaElectronica(base);
+  return { iva, total: redondearColon(base + iva) };
 }
 
 export function aplicaServicioMesa(
