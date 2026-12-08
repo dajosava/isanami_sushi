@@ -10,6 +10,7 @@ import {
 import { formatHoraCR } from "@/lib/utils";
 import { one } from "@/lib/relations";
 import type { ComandaTicketData, ComandaTicketItem } from "@/lib/cocina/comanda-ticket";
+import { liberarMesaForzada } from "@/lib/pedidos/sincronizar-mesas";
 
 type ItemConMods = {
   productoId: string;
@@ -338,6 +339,16 @@ export async function cerrarPedido(pedidoId: string) {
   if (error) return { ok: false as const, error: error.message };
 
   revalidatePath("/pedidos");
+  return { ok: true as const };
+}
+
+/** Libera una mesa atascada (ocupada sin cuenta real tras anular en ventas). */
+export async function liberarMesa(mesaId: string) {
+  if (!mesaId) return { ok: false as const, error: "Mesa inválida" };
+  const result = await liberarMesaForzada(mesaId);
+  if (!result.ok) return { ok: false as const, error: result.error };
+  revalidatePath("/pedidos");
+  revalidatePath(`/pedidos/${mesaId}`);
   return { ok: true as const };
 }
 
