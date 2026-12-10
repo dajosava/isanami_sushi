@@ -24,8 +24,8 @@ export function formatHoraCR(iso: string) {
 }
 
 /** Fecha y hora en America/Costa_Rica (el servidor suele estar en UTC). */
-export function formatFechaHoraCR(iso: string | Date | null | undefined) {
-  if (!iso) return "—";
+export function formatFechaHoraCR(iso: string | number | Date | null | undefined) {
+  if (iso == null || iso === "") return "—";
   const fecha = iso instanceof Date ? iso : new Date(iso);
   if (Number.isNaN(fecha.getTime())) return "—";
   return new Intl.DateTimeFormat("es-CR", {
