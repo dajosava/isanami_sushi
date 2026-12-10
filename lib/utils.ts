@@ -22,3 +22,15 @@ export function formatHoraCR(iso: string) {
   const minute = parts.find((p) => p.type === "minute")?.value ?? "00";
   return `${hour}:${minute}`;
 }
+
+/** Fecha y hora en America/Costa_Rica (el servidor suele estar en UTC). */
+export function formatFechaHoraCR(iso: string | Date | null | undefined) {
+  if (!iso) return "—";
+  const fecha = iso instanceof Date ? iso : new Date(iso);
+  if (Number.isNaN(fecha.getTime())) return "—";
+  return new Intl.DateTimeFormat("es-CR", {
+    dateStyle: "short",
+    timeStyle: "medium",
+    timeZone: "America/Costa_Rica",
+  }).format(fecha);
+}

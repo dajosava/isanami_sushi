@@ -1,6 +1,6 @@
 import { createClient } from "@/lib/supabase/server";
 import { notFound } from "next/navigation";
-import { formatColon } from "@/lib/utils";
+import { formatColon, formatFechaHoraCR } from "@/lib/utils";
 import { one } from "@/lib/relations";
 import {
   aplicaServicioMesa,
@@ -86,7 +86,7 @@ export default async function ComprobanteDetallePage({
     ubicacion: ubicacionParts.length ? ubicacionParts.join(", ") : undefined,
     cedula: config?.cedula_juridica ?? null,
     numeroComprobante: factura.numero_comprobante,
-    fecha: new Date(factura.fecha_emision).toLocaleString("es-CR"),
+    fecha: formatFechaHoraCR(factura.fecha_emision),
     origen,
     estado: factura.estado,
     items: (factura.factura_items ?? []).map((item) => ({
@@ -133,7 +133,7 @@ export default async function ComprobanteDetallePage({
                 <p className="text-sm font-medium text-sumi-800">Pago: {pagador}</p>
               ) : null}
               <p className="text-xs text-sumi-700">
-                {new Date(factura.fecha_emision).toLocaleString("es-CR")} · {origen} ·{" "}
+                {formatFechaHoraCR(factura.fecha_emision)} · {origen} ·{" "}
                 {factura.estado}
               </p>
             </div>

@@ -1,7 +1,7 @@
 "use client";
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { formatColon } from "@/lib/utils";
+import { formatColon, formatFechaHoraCR } from "@/lib/utils";
 import type { ConciliacionTurno } from "../lib/types";
 
 export function CierreCajaTable({
@@ -37,9 +37,7 @@ export function CierreCajaTable({
               {datos.map((t) => (
                 <tr key={t.turno_id}>
                   <td className="px-4 py-2">{t.cajero}</td>
-                  <td className="px-4 py-2">
-                    {new Date(t.abierto_en).toLocaleString("es-CR")}
-                  </td>
+                  <td className="px-4 py-2">{formatFechaHoraCR(t.abierto_en)}</td>
                   <td className="px-4 py-2 text-right">
                     {t.monto_esperado != null ? formatColon(Number(t.monto_esperado)) : "—"}
                   </td>

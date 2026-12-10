@@ -9,6 +9,7 @@ import {
   totalConFacturaElectronica,
 } from "@/lib/facturacion/calcular-cuenta";
 import type { ComprobanteTicketData } from "@/lib/facturacion/comprobante-ticket";
+import { formatFechaHoraCR } from "@/lib/utils";
 
 type MedioPago = "efectivo" | "tarjeta" | "sinpe" | "mixto";
 
@@ -164,7 +165,7 @@ async function construirTicket(input: {
     ubicacion: ubicacionParts.length ? ubicacionParts.join(", ") : undefined,
     cedula: config?.cedula_juridica ?? null,
     numeroComprobante: input.factura.numero_comprobante ?? input.factura.id.slice(0, 8),
-    fecha: new Date(input.factura.fecha_emision ?? Date.now()).toLocaleString("es-CR"),
+    fecha: formatFechaHoraCR(input.factura.fecha_emision ?? Date.now()),
     origen: input.origen,
     estado: input.factura.estado ?? "cobrada",
     items: input.items,

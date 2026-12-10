@@ -2,7 +2,7 @@ import { createClient } from "@/lib/supabase/server";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { CajaControls } from "@/components/contabilidad/caja-controls";
-import { formatColon } from "@/lib/utils";
+import { formatColon, formatFechaHoraCR } from "@/lib/utils";
 import { one } from "@/lib/relations";
 import Link from "next/link";
 
@@ -49,7 +49,7 @@ export default async function CierresPage() {
             {(turnos ?? []).map((t) => (
               <tr key={t.id} className="border-b border-washi-200">
                 <td className="px-4 py-2 font-medium">{one(t.usuarios)?.nombre}</td>
-                <td className="px-4 py-2">{new Date(t.abierto_en).toLocaleString("es-CR")}</td>
+                <td className="px-4 py-2">{formatFechaHoraCR(t.abierto_en)}</td>
                 <td className="px-4 py-2">
                   {t.monto_esperado != null ? formatColon(Number(t.monto_esperado)) : "—"}
                 </td>
