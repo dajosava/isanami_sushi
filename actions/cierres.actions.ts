@@ -2,6 +2,12 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
+import { hoyCR, formatoFechaCR } from "@/lib/ventas/periodo";
+import { rangoDiaCR } from "@/lib/contabilidad/rango-dia-cr";
+import {
+  construirYGuardarPdfCierre,
+  urlFirmadaPdfCierre,
+} from "@/lib/contabilidad/pdf-cierre-storage";
 
 export async function abrirTurnoCaja(montoApertura: number) {
   const supabase = createClient();
@@ -27,8 +33,6 @@ export async function abrirTurnoCaja(montoApertura: number) {
 export async function cerrarTurnoCaja(input: { turnoId: string; montoContado: number }) {
   const supabase = createClient();
 
-  // `monto_esperado` se calcula en la base de datos (suma de pagos del turno)
-  // mediante la funcion Postgres `calcular_monto_esperado_turno`.
   const { data: esperado, error: errorCalculo } = await supabase.rpc(
     "calcular_monto_esperado_turno",
     { p_turno_id: input.turnoId }
@@ -55,13 +59,126 @@ export async function cerrarTurnoCaja(input: { turnoId: string; montoContado: nu
   return { ok: true as const, diferencia };
 }
 
-export async function generarCierreDiario(fecha: string) {
+export async function generarCierreDiario(fecha?: string) {
   const supabase = createClient();
-  const { data, error } = await supabase.rpc("generar_cierre_diario", { p_fecha: fecha });
+  const fechaCierre = fecha ?? formatoFechaCR(hoyCR());
+  const { startIso, endIso } = rangoDiaCR(fechaCierre);
+
+  const { data: turnoAbierto } = await supabase
+    .from("turnos_caja")
+    .select("id")
+    .eq("estado", "abierto")
+    .limit(1)
+    .maybeSingle();
+
+  if (turnoAbierto) {
+    return {
+      ok: false as const,
+      error: "Debés cerrar la caja (turno) antes de generar el cierre diario.",
+    };
+  }
+
+  const { data: turnosReporte, error: errorTurnos } = await supabase
+    .from("turnos_caja")
+    .select("id")
+    .eq("estado", "cerrado")
+    .lte("abierto_en", endIso)
+    .gte("cerrado_en", startIso)
+    .limit(1);
+
+  if (errorTurnos) return { ok: false as const, error: errorTurnos.message };
+
+  if (!turnosReporte || turnosReporte.length === 0) {
+    return {
+      ok: false as const,
+      error:
+        "No hay turnos de caja cerrados para hoy. Primero abrí y cerrá la caja, luego generá el cierre diario.",
+    };
+  }
+
+  const { data: cierre, error } = await supabase.rpc("generar_cierre_diario", {
+    p_fecha: fechaCierre,
+  });
 
   if (error) return { ok: false as const, error: error.message };
 
-  revalidatePath("/contabilidad/cierres");
-  revalidatePath("/contabilidad/reportes");
-  return { ok: true as const, cierre: data };
+  try {
+    const { url } = await construirYGuardarPdfCierre({
+      cierreId: cierre.id,
+      cierre: {
+        fecha: fechaCierre,
+        total_ventas: Number(cierre.total_ventas ?? 0),
+        total_iva: Number(cierre.total_iva ?? 0),
+        total_efectivo: Number(cierre.total_efectivo ?? 0),
+        total_tarjeta: Number(cierre.total_tarjeta ?? 0),
+        total_sinpe: Number(cierre.total_sinpe ?? 0),
+        total_facturado: Number(cierre.total_facturado ?? 0),
+        total_anulado: Number(cierre.total_anulado ?? 0),
+      },
+    });
+
+    revalidatePath("/contabilidad/cierres");
+    revalidatePath("/contabilidad/reportes");
+    revalidatePath("/contabilidad/reportes/cierres");
+
+    return {
+      ok: true as const,
+      cierre,
+      pdfUrl: url,
+    };
+  } catch (e) {
+    return {
+      ok: false as const,
+      error: `Cierre generado, pero no se pudo guardar el PDF: ${
+        e instanceof Error ? e.message : "error desconocido"
+      }`,
+    };
+  }
+}
+
+/** Abre/imprime un cierre diario anterior: URL firmada o regenera el PDF si falta. */
+export async function obtenerPdfCierreDiario(cierreId: string) {
+  const supabase = createClient();
+  const { data: cierre, error } = await supabase
+    .from("cierres_diarios")
+    .select(
+      "id, fecha, total_ventas, total_iva, total_efectivo, total_tarjeta, total_sinpe, total_facturado, total_anulado, pdf_path"
+    )
+    .eq("id", cierreId)
+    .maybeSingle();
+
+  if (error) return { ok: false as const, error: error.message };
+  if (!cierre) return { ok: false as const, error: "Cierre no encontrado" };
+
+  if (cierre.pdf_path) {
+    const url = await urlFirmadaPdfCierre(cierre.pdf_path);
+    if (url) return { ok: true as const, pdfUrl: url };
+  }
+
+  try {
+    const { url } = await construirYGuardarPdfCierre({
+      cierreId: cierre.id,
+      cierre: {
+        fecha: String(cierre.fecha),
+        total_ventas: Number(cierre.total_ventas ?? 0),
+        total_iva: Number(cierre.total_iva ?? 0),
+        total_efectivo: Number(cierre.total_efectivo ?? 0),
+        total_tarjeta: Number(cierre.total_tarjeta ?? 0),
+        total_sinpe: Number(cierre.total_sinpe ?? 0),
+        total_facturado: Number(cierre.total_facturado ?? 0),
+        total_anulado: Number(cierre.total_anulado ?? 0),
+      },
+    });
+
+    if (!url) return { ok: false as const, error: "No se pudo obtener el PDF" };
+
+    revalidatePath("/contabilidad/cierres");
+    revalidatePath("/contabilidad/reportes/cierres");
+    return { ok: true as const, pdfUrl: url };
+  } catch (e) {
+    return {
+      ok: false as const,
+      error: e instanceof Error ? e.message : "No se pudo generar el PDF",
+    };
+  }
 }

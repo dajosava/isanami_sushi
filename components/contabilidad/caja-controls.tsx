@@ -6,8 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useToast } from "@/components/ui/toast";
-import { abrirTurnoCaja, cerrarTurnoCaja } from "@/actions/cierres.actions";
-import { generarCierreDiario } from "@/actions/cierres.actions";
+import { abrirTurnoCaja, cerrarTurnoCaja, generarCierreDiario } from "@/actions/cierres.actions";
 
 export function CajaControls({ turnoAbiertoId }: { turnoAbiertoId: string | null }) {
   const router = useRouter();
@@ -59,14 +58,17 @@ export function CajaControls({ turnoAbiertoId }: { turnoAbiertoId: string | null
   }
 
   function cierreDiario() {
+    if (turnoAbiertoId) {
+      toast("Primero cerrá la caja (turno) y después generá el cierre diario.", "peligro");
+      return;
+    }
     startTransition(async () => {
-      const hoy = new Date().toISOString().slice(0, 10);
-      const result = await generarCierreDiario(hoy);
+      const result = await generarCierreDiario();
       if (!result.ok) {
         toast(result.error, "peligro");
         return;
       }
-      toast("Cierre diario generado", "exito");
+      toast("Cierre diario generado. PDF guardado.", "exito");
       router.refresh();
     });
   }
@@ -79,19 +81,19 @@ export function CajaControls({ turnoAbiertoId }: { turnoAbiertoId: string | null
             <CardTitle>Abrir turno</CardTitle>
           </CardHeader>
           <CardContent>
-          <form onSubmit={abrir} className="space-y-3">
-            <Input
-              type="number"
-              min={0}
-              step="1"
-              value={montoApertura}
-              onChange={(e) => setMontoApertura(e.target.value)}
-              placeholder="Monto de apertura en ₡"
-            />
-            <Button type="submit" disabled={pending}>
-              Abrir caja
-            </Button>
-          </form>
+            <form onSubmit={abrir} className="space-y-3">
+              <Input
+                type="number"
+                min={0}
+                step="1"
+                value={montoApertura}
+                onChange={(e) => setMontoApertura(e.target.value)}
+                placeholder="Monto de apertura en ₡"
+              />
+              <Button type="submit" disabled={pending}>
+                Abrir caja
+              </Button>
+            </form>
           </CardContent>
         </Card>
       ) : (
@@ -100,19 +102,19 @@ export function CajaControls({ turnoAbiertoId }: { turnoAbiertoId: string | null
             <CardTitle>Cerrar turno</CardTitle>
           </CardHeader>
           <CardContent>
-          <form onSubmit={cerrar} className="space-y-3">
-            <Input
-              type="number"
-              min={0}
-              step="1"
-              value={montoContado}
-              onChange={(e) => setMontoContado(e.target.value)}
-              placeholder="Monto contado en ₡"
-            />
-            <Button type="submit" disabled={pending}>
-              Cerrar caja
-            </Button>
-          </form>
+            <form onSubmit={cerrar} className="space-y-3">
+              <Input
+                type="number"
+                min={0}
+                step="1"
+                value={montoContado}
+                onChange={(e) => setMontoContado(e.target.value)}
+                placeholder="Monto contado en ₡"
+              />
+              <Button type="submit" disabled={pending}>
+                Cerrar caja
+              </Button>
+            </form>
           </CardContent>
         </Card>
       )}
@@ -121,10 +123,21 @@ export function CajaControls({ turnoAbiertoId }: { turnoAbiertoId: string | null
         <CardHeader>
           <CardTitle>Cierre diario</CardTitle>
         </CardHeader>
-        <CardContent>
-        <Button type="button" variant="secondary" disabled={pending} onClick={cierreDiario}>
-          Generar cierre de hoy
-        </Button>
+        <CardContent className="space-y-3">
+          <p className="text-sm text-sumi-700">
+            Requiere caja cerrada. Genera el resumen del día y guarda un PDF.
+          </p>
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={pending || Boolean(turnoAbiertoId)}
+            onClick={cierreDiario}
+          >
+            Generar cierre de hoy
+          </Button>
+          {turnoAbiertoId ? (
+            <p className="text-xs text-sumi-700">Cerrá el turno abierto para habilitar esta opción.</p>
+          ) : null}
         </CardContent>
       </Card>
     </div>

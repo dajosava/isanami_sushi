@@ -1,6 +1,8 @@
 import { createClient } from "@/lib/supabase/server";
 import { requireRolReportesContador } from "@/lib/auth/usuario";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { formatColon } from "@/lib/utils";
+import { ImprimirCierreButton } from "@/components/contabilidad/imprimir-cierre-button";
 import Link from "next/link";
 
 export default async function ReportesCierresDiariosPage() {
@@ -8,7 +10,9 @@ export default async function ReportesCierresDiariosPage() {
   const supabase = createClient();
   const { data: cierresDiarios } = await supabase
     .from("cierres_diarios")
-    .select("id, fecha, total_ventas, total_iva, total_efectivo, total_tarjeta")
+    .select(
+      "id, fecha, total_ventas, total_iva, total_efectivo, total_tarjeta, total_sinpe"
+    )
     .order("fecha", { ascending: false })
     .limit(30);
 
@@ -25,27 +29,36 @@ export default async function ReportesCierresDiariosPage() {
         {(cierresDiarios ?? []).map((c) => (
           <Card key={c.id}>
             <CardHeader>
-              <CardTitle>{new Date(c.fecha).toLocaleDateString("es-CR")}</CardTitle>
+              <CardTitle>
+                {new Date(`${c.fecha}T12:00:00-06:00`).toLocaleDateString("es-CR", {
+                  timeZone: "America/Costa_Rica",
+                })}
+              </CardTitle>
             </CardHeader>
             <CardContent>
               <dl className="space-y-1 text-sm text-sumi-700">
                 <div className="flex justify-between">
                   <dt>Ventas totales</dt>
-                  <dd>&#8353;{c.total_ventas?.toLocaleString("es-CR")}</dd>
+                  <dd>{formatColon(Number(c.total_ventas ?? 0))}</dd>
                 </div>
                 <div className="flex justify-between">
                   <dt>IVA recaudado</dt>
-                  <dd>&#8353;{c.total_iva?.toLocaleString("es-CR")}</dd>
+                  <dd>{formatColon(Number(c.total_iva ?? 0))}</dd>
                 </div>
                 <div className="flex justify-between">
                   <dt>Efectivo</dt>
-                  <dd>&#8353;{c.total_efectivo?.toLocaleString("es-CR")}</dd>
+                  <dd>{formatColon(Number(c.total_efectivo ?? 0))}</dd>
                 </div>
                 <div className="flex justify-between">
                   <dt>Tarjeta</dt>
-                  <dd>&#8353;{c.total_tarjeta?.toLocaleString("es-CR")}</dd>
+                  <dd>{formatColon(Number(c.total_tarjeta ?? 0))}</dd>
+                </div>
+                <div className="flex justify-between">
+                  <dt>SINPE</dt>
+                  <dd>{formatColon(Number(c.total_sinpe ?? 0))}</dd>
                 </div>
               </dl>
+              <ImprimirCierreButton cierreId={c.id} />
             </CardContent>
           </Card>
         ))}
