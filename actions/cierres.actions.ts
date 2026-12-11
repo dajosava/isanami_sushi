@@ -150,11 +150,7 @@ export async function obtenerPdfCierreDiario(cierreId: string) {
   if (error) return { ok: false as const, error: error.message };
   if (!cierre) return { ok: false as const, error: "Cierre no encontrado" };
 
-  if (cierre.pdf_path) {
-    const url = await urlFirmadaPdfCierre(cierre.pdf_path);
-    if (url) return { ok: true as const, pdfUrl: url };
-  }
-
+  // Siempre regenerar para que el PDF use el formato/detalle actual (p. ej. desglose de IVA).
   try {
     const { url } = await construirYGuardarPdfCierre({
       cierreId: cierre.id,
@@ -176,6 +172,11 @@ export async function obtenerPdfCierreDiario(cierreId: string) {
     revalidatePath("/contabilidad/reportes/cierres");
     return { ok: true as const, pdfUrl: url };
   } catch (e) {
+    // Si falla regenerar, intenta el PDF guardado previamente
+    if (cierre.pdf_path) {
+      const url = await urlFirmadaPdfCierre(cierre.pdf_path);
+      if (url) return { ok: true as const, pdfUrl: url };
+    }
     return {
       ok: false as const,
       error: e instanceof Error ? e.message : "No se pudo generar el PDF",

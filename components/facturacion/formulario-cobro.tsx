@@ -296,10 +296,12 @@ export function FormularioCobro({
 
     startTransition(async () => {
       try {
+        // En pagos se registra el monto de la venta (no el billete con vuelto),
+        // para que medios de pago cuadren con ventas totales.
         const result = await crearComprobanteParcial({
           pedidoId,
           medioPago: metodoPersona,
-          montoRecibido: recibido,
+          montoRecibido: metodoPersona === "mixto" ? recibido : totalPersona,
           etiqueta: nombre,
           items: itemsSeleccionados,
           origen,
@@ -377,10 +379,12 @@ export function FormularioCobro({
 
     startTransition(async () => {
       try {
+        // En pagos se registra el monto de la venta (no el billete con vuelto),
+        // para que medios de pago cuadren con ventas totales.
         const result = await crearComprobante({
           pedidoId,
           medioPago,
-          montoRecibido: monto,
+          montoRecibido: medioPago === "mixto" ? monto : totalACobrar,
           facturaElectronica,
           desgloseMixto: desgloseParaGuardar,
         });

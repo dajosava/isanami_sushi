@@ -3,6 +3,8 @@ import { rangoDiaCR } from "@/lib/contabilidad/rango-dia-cr";
 import {
   generarPdfCierreDiario,
   type CierreDiarioPdfTotales,
+  type ConciliacionPagosPdf,
+  type IvaDetallePdf,
   type TurnoCajaPdf,
 } from "@/lib/contabilidad/cierre-diario-pdf";
 import { getRestauranteConfig } from "@/lib/restaurante/config";
@@ -37,16 +39,141 @@ export async function cargarTurnosCierrePdf(fechaYYYYMMDD: string): Promise<Turn
   }));
 }
 
+/**
+ * Medios del día alineados a lo vendido (total_comprobante).
+ * Si hay varios pagos, reparte la venta en proporción a cada pago.
+ */
+export async function cargarConciliacionPagosPdf(
+  fechaYYYYMMDD: string,
+  ventasTotales: number
+): Promise<ConciliacionPagosPdf> {
+  const supabase = createClient();
+  const { startIso, endIso } = rangoDiaCR(fechaYYYYMMDD);
+
+  const { data: facturas } = await supabase
+    .from("facturas")
+    .select("id, numero_comprobante, total_comprobante, pagos(metodo, monto)")
+    .eq("estado", "cobrada")
+    .gte("fecha_emision", startIso)
+    .lte("fecha_emision", endIso);
+
+  let efectivo = 0;
+  let tarjeta = 0;
+  let sinpe = 0;
+  let mixto = 0;
+  const comprobantesMixto: ConciliacionPagosPdf["comprobantesMixto"] = [];
+
+  for (const f of facturas ?? []) {
+    const pagos = Array.isArray(f.pagos) ? f.pagos : f.pagos ? [f.pagos] : [];
+    const venta = Number(f.total_comprobante ?? 0);
+    const sumaPagos = pagos.reduce((a, p) => a + Number(p.monto ?? 0), 0);
+    let mixtoAsignado = 0;
+
+    for (const p of pagos) {
+      const bruto = Number(p.monto ?? 0);
+      const asignado =
+        sumaPagos > 0 ? Math.round(((venta * bruto) / sumaPagos) * 100) / 100 : 0;
+      const metodo = String(p.metodo ?? "");
+      if (metodo === "efectivo") efectivo += asignado;
+      else if (metodo === "tarjeta") tarjeta += asignado;
+      else if (metodo === "sinpe") sinpe += asignado;
+      else if (metodo === "mixto") {
+        mixto += asignado;
+        mixtoAsignado += asignado;
+      }
+    }
+
+    if (mixtoAsignado > 0) {
+      comprobantesMixto.push({
+        numero: f.numero_comprobante,
+        monto: Math.round(mixtoAsignado * 100) / 100,
+      });
+    }
+  }
+
+  const round2 = (n: number) => Math.round(n * 100) / 100;
+  efectivo = round2(efectivo);
+  tarjeta = round2(tarjeta);
+  sinpe = round2(sinpe);
+  mixto = round2(mixto);
+  const totalPagos = round2(efectivo + tarjeta + sinpe + mixto);
+
+  return {
+    efectivo,
+    tarjeta,
+    sinpe,
+    mixto,
+    totalPagos,
+    ventas: round2(ventasTotales),
+    diferencia: round2(ventasTotales - totalPagos),
+    comprobantesMixto,
+    comprobantesDescuadre: [],
+  };
+}
+
+/**
+ * Solo comprobantes donde al cobrar se marcó factura electrónica
+ * (checkbox → factura_electronica = true e IVA 13% registrado).
+ */
+export async function cargarIvaDetalleCierrePdf(fechaYYYYMMDD: string): Promise<IvaDetallePdf[]> {
+  const supabase = createClient();
+  const { startIso, endIso } = rangoDiaCR(fechaYYYYMMDD);
+
+  const { data } = await supabase
+    .from("facturas")
+    .select(
+      "numero_comprobante, subtotal, total_servicio, total_impuesto, total_comprobante, factura_electronica, fecha_emision"
+    )
+    .eq("estado", "cobrada")
+    .eq("factura_electronica", true)
+    .gt("total_impuesto", 0)
+    .gte("fecha_emision", startIso)
+    .lte("fecha_emision", endIso)
+    .order("fecha_emision", { ascending: true });
+
+  return (data ?? []).map((f) => {
+    const subtotal = Number(f.subtotal ?? 0);
+    const servicio = Number(f.total_servicio ?? 0);
+    const iva = Number(f.total_impuesto ?? 0);
+    return {
+      numero_comprobante: f.numero_comprobante,
+      base: Math.round((subtotal + servicio) * 100) / 100,
+      iva,
+      total: Number(f.total_comprobante ?? 0),
+      factura_electronica: true,
+    };
+  });
+}
+
 export async function construirYGuardarPdfCierre(input: {
   cierreId: string;
   cierre: CierreDiarioPdfTotales;
 }): Promise<{ path: string; url: string | null }> {
   const config = await getRestauranteConfig();
-  const turnos = await cargarTurnosCierrePdf(input.cierre.fecha);
+  const [turnos, ivaDetalle, conciliacion] = await Promise.all([
+    cargarTurnosCierrePdf(input.cierre.fecha),
+    cargarIvaDetalleCierrePdf(input.cierre.fecha),
+    cargarConciliacionPagosPdf(input.cierre.fecha, input.cierre.total_ventas),
+  ]);
+
+  // IVA del reporte = solo checkbox factura electrónica (no otros impuestos)
+  const ivaSoloElectronica = Math.round(
+    ivaDetalle.reduce((acc, l) => acc + l.iva, 0) * 100
+  ) / 100;
+  const cierrePdf = {
+    ...input.cierre,
+    total_iva: ivaSoloElectronica,
+    total_efectivo: conciliacion.efectivo,
+    total_tarjeta: conciliacion.tarjeta,
+    total_sinpe: conciliacion.sinpe,
+  };
+
   const pdf = await generarPdfCierreDiario({
     restaurante: config?.nombre_comercial ?? "Isanami Sushi",
-    cierre: input.cierre,
+    cierre: cierrePdf,
     turnos,
+    ivaDetalle,
+    conciliacion,
   });
 
   const filename = `cierre-diario-${input.cierre.fecha}.pdf`;
@@ -71,6 +198,10 @@ export async function construirYGuardarPdfCierre(input: {
     .update({
       pdf_path: storagePath,
       pdf_url: signed?.signedUrl ?? null,
+      total_iva: ivaSoloElectronica,
+      total_efectivo: conciliacion.efectivo,
+      total_tarjeta: conciliacion.tarjeta,
+      total_sinpe: conciliacion.sinpe,
     })
     .eq("id", input.cierreId);
 

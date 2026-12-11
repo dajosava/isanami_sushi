@@ -28,7 +28,8 @@ export function FacturacionLista({ comprobantes }: { comprobantes: ComprobanteRo
 
   return (
     <>
-      <div className="space-y-3 p-4 md:hidden">
+      {/* ~10 filas visibles; el resto con scroll */}
+      <div className="max-h-[36rem] space-y-3 overflow-y-auto p-4 md:hidden">
         {comprobantes.map((c) => (
           <Card key={c.id}>
             <CardHeader className="flex-row items-start justify-between gap-2 py-3">
@@ -53,9 +54,9 @@ export function FacturacionLista({ comprobantes }: { comprobantes: ComprobanteRo
         ))}
       </div>
 
-      <div className="hidden overflow-x-auto md:block">
+      <div className="hidden max-h-[32rem] overflow-auto md:block">
         <table className="isanami-table w-full text-sm">
-          <thead className="text-left">
+          <thead className="sticky top-0 z-10 bg-washi text-left shadow-sm">
             <tr>
               <th className="px-4 py-2">No. comprobante</th>
               <th className="px-4 py-2">Fecha</th>

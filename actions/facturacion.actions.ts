@@ -116,13 +116,15 @@ async function guardarDesgloseMixto(
   partes: PartePagoMixtoInput[]
 ): Promise<void> {
   const validas = partes.filter((p) => p.monto > 0 && p.metodo !== ("mixto" as string));
-  if (validas.length < 2) return;
+  if (validas.length === 0) return;
 
   const supabase = createClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
 
+  // Reemplaza el pago unico "mixto" por el desglose (efectivo/tarjeta/sinpe)
+  // para que el cierre diario pueda cuadrar ventas vs medios de pago.
   await supabase.from("pagos").delete().eq("factura_id", comprobanteId);
   await supabase.from("pagos").insert(
     validas.map((p) => ({
