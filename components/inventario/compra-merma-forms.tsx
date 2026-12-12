@@ -13,7 +13,7 @@ import { registrarCompra, registrarMerma } from "@/actions/inventario.actions";
 import {
   CATEGORIAS_GASTO,
   TASAS_IVA_COMPRA,
-  calcularMontosCompra,
+  desglosarTotalConIva,
   type CategoriaGasto,
   type TasaIvaCompra,
 } from "@/lib/compras/categorias";
@@ -50,7 +50,9 @@ type LineaCompra = {
   insumoNombre: string;
   unidadId: string;
   cantidad: string;
-  costo: string;
+  ivaPct: TasaIvaCompra;
+  /** Total de la línea con IVA incluido (como en la factura del proveedor). */
+  totalConIva: string;
 };
 
 function nuevaLinea(): LineaCompra {
@@ -59,7 +61,8 @@ function nuevaLinea(): LineaCompra {
     insumoNombre: "",
     unidadId: "",
     cantidad: "",
-    costo: "",
+    ivaPct: 13,
+    totalConIva: "",
   };
 }
 
@@ -88,7 +91,8 @@ export function CompraMermaForms({
   const [categoria, setCategoria] = useState<CategoriaGasto>("mercaderia");
   const [ivaPct, setIvaPct] = useState<TasaIvaCompra>(13);
   const [concepto, setConcepto] = useState("");
-  const [subtotalManual, setSubtotalManual] = useState("");
+  /** Total del gasto con IVA incluido (categorías que no son mercadería). */
+  const [totalManual, setTotalManual] = useState("");
   const [pagadoDesdeCaja, setPagadoDesdeCaja] = useState(false);
 
   const [lineas, setLineas] = useState<LineaCompra[]>([nuevaLinea()]);
@@ -123,23 +127,39 @@ export function CompraMermaForms({
     setLineas((prev) => (prev.length <= 1 ? prev : prev.filter((l) => l.key !== key)));
   }
 
-  const subtotalPreview = useMemo(() => {
+  const montosPreview = useMemo(() => {
     if (esMercaderia) {
-      return lineas.reduce((acc, l) => {
-        const c = Number(l.cantidad);
-        const u = Number(l.costo);
-        if (!(c > 0) || !(u >= 0)) return acc;
-        return acc + c * u;
-      }, 0);
+      let total = 0;
+      let subtotal = 0;
+      const tasas = new Set<number>();
+      for (const l of lineas) {
+        const t = Number(l.totalConIva);
+        if (!(t > 0)) continue;
+        const d = desglosarTotalConIva(t, l.ivaPct);
+        total += d.total;
+        subtotal += d.subtotal;
+        tasas.add(l.ivaPct);
+      }
+      const totalR = Math.round(total * 100) / 100;
+      const subR = Math.round(subtotal * 100) / 100;
+      return {
+        subtotal: subR,
+        totalImpuesto: Math.round((totalR - subR) * 100) / 100,
+        total: totalR,
+        ivaLabel:
+          tasas.size === 1
+            ? `${[...tasas][0]}%`
+            : tasas.size > 1
+              ? "mixto"
+              : `${ivaPct}%`,
+      };
     }
-    const s = Number(subtotalManual);
-    return Number.isFinite(s) && s > 0 ? s : 0;
-  }, [esMercaderia, lineas, subtotalManual]);
-
-  const montosPreview = useMemo(
-    () => calcularMontosCompra(subtotalPreview, ivaPct),
-    [subtotalPreview, ivaPct]
-  );
+    const t = Number(totalManual);
+    if (!Number.isFinite(t) || t <= 0) {
+      return { subtotal: 0, totalImpuesto: 0, total: 0, ivaLabel: `${ivaPct}%` };
+    }
+    return { ...desglosarTotalConIva(t, ivaPct), ivaLabel: `${ivaPct}%` };
+  }, [esMercaderia, lineas, totalManual, ivaPct]);
 
   function onCompra(e: React.FormEvent) {
     e.preventDefault();
@@ -157,30 +177,45 @@ export function CompraMermaForms({
           toast(`Línea ${i + 1}: la cantidad debe ser mayor a cero`, "peligro");
           return;
         }
-        if (!(Number(l.costo) >= 0) || l.costo.trim() === "") {
-          toast(`Línea ${i + 1}: indica el costo unitario`, "peligro");
+        if (!(Number(l.totalConIva) > 0) || l.totalConIva.trim() === "") {
+          toast(`Línea ${i + 1}: indica el total con IVA`, "peligro");
           return;
         }
       }
+    } else if (!(Number(totalManual) > 0)) {
+      toast("Indica el total de la compra (con IVA)", "peligro");
+      return;
     }
+
     startTransition(async () => {
+      const items = esMercaderia
+        ? lineas.map((l) => {
+            const cantidad = Number(l.cantidad);
+            const desglose = desglosarTotalConIva(Number(l.totalConIva), l.ivaPct);
+            const costoUnitario =
+              cantidad > 0
+                ? Math.round((desglose.subtotal / cantidad) * 10000) / 10000
+                : 0;
+            return {
+              insumoNombre: l.insumoNombre,
+              unidadMedidaId: l.unidadId,
+              cantidad,
+              costoUnitario,
+              impuestoIvaPct: l.ivaPct,
+            };
+          })
+        : undefined;
+
       const result = await registrarCompra({
         proveedorNombre,
         numeroFacturaProveedor: numeroFactura || undefined,
         fecha,
         categoriaGasto: categoria,
-        impuestoIvaPct: ivaPct,
+        impuestoIvaPct: esMercaderia ? undefined : ivaPct,
         concepto: concepto || undefined,
-        subtotal: esMercaderia ? undefined : Number(subtotalManual),
+        subtotal: esMercaderia ? undefined : montosPreview.subtotal,
         pagadoDesdeCaja,
-        items: esMercaderia
-          ? lineas.map((l) => ({
-              insumoNombre: l.insumoNombre,
-              unidadMedidaId: l.unidadId,
-              cantidad: Number(l.cantidad),
-              costoUnitario: Number(l.costo),
-            }))
-          : undefined,
+        items,
       });
       if (!result.ok) {
         toast(result.error, "peligro");
@@ -201,7 +236,7 @@ export function CompraMermaForms({
       setNumeroFactura("");
       setFecha(hoyLocalYYYYMMDD());
       setConcepto("");
-      setSubtotalManual("");
+      setTotalManual("");
       setPagadoDesdeCaja(false);
       setLineas([nuevaLinea()]);
       router.refresh();
@@ -237,10 +272,10 @@ export function CompraMermaForms({
             l.insumoNombre.trim() &&
             l.unidadId &&
             Number(l.cantidad) > 0 &&
-            l.costo.trim() !== "" &&
-            Number(l.costo) >= 0
+            l.totalConIva.trim() !== "" &&
+            Number(l.totalConIva) > 0
         )
-      : concepto.trim() && Number(subtotalManual) > 0);
+      : concepto.trim() && Number(totalManual) > 0);
 
   return (
     <div className="mb-4 grid gap-3 lg:grid-cols-2">
@@ -291,7 +326,7 @@ export function CompraMermaForms({
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-2">
+          <div className={esMercaderia ? "space-y-1" : "grid grid-cols-2 gap-2"}>
             <div className="space-y-1">
               <label className="block text-sm font-medium text-sumi-800">Categoría</label>
               <Select
@@ -306,20 +341,22 @@ export function CompraMermaForms({
                 ))}
               </Select>
             </div>
-            <div className="space-y-1">
-              <label className="block text-sm font-medium text-sumi-800">IVA</label>
-              <Select
-                value={String(ivaPct)}
-                onChange={(e) => setIvaPct(Number(e.target.value) as TasaIvaCompra)}
-                required
-              >
-                {TASAS_IVA_COMPRA.map((t) => (
-                  <option key={t.value} value={t.value}>
-                    {t.label}
-                  </option>
-                ))}
-              </Select>
-            </div>
+            {!esMercaderia ? (
+              <div className="space-y-1">
+                <label className="block text-sm font-medium text-sumi-800">IVA</label>
+                <Select
+                  value={String(ivaPct)}
+                  onChange={(e) => setIvaPct(Number(e.target.value) as TasaIvaCompra)}
+                  required
+                >
+                  {TASAS_IVA_COMPRA.map((t) => (
+                    <option key={t.value} value={t.value}>
+                      {t.label}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+            ) : null}
           </div>
 
           {esMercaderia ? (
@@ -330,26 +367,32 @@ export function CompraMermaForms({
                 ))}
               </datalist>
 
-              <div className="hidden gap-1.5 px-1 text-[11px] font-medium text-sumi-700 sm:grid sm:grid-cols-[minmax(0,1.4fr)_7.5rem_5.5rem_6.5rem_auto]">
+              <p className="text-xs text-sumi-600">
+                En cada ítem elegí el <strong>IVA</strong> y el <strong>total con IVA</strong>; el
+                sistema calcula el subtotal sin impuesto.
+              </p>
+
+              <div className="hidden gap-1.5 px-1 text-[11px] font-medium text-sumi-700 sm:grid sm:grid-cols-[minmax(0,1.2fr)_6rem_4.5rem_5.5rem_5.5rem_auto]">
                 <span>Insumo</span>
                 <span>Unidad</span>
                 <span>Cant.</span>
-                <span>Costo ₡</span>
+                <span>IVA</span>
+                <span>Total ₡</span>
                 <span className="w-8" />
               </div>
 
               {lineas.map((linea, index) => {
                 const match = matchInsumo(linea.insumoNombre, insumos);
-                const lineaSubtotal =
-                  Number(linea.cantidad) > 0 && Number(linea.costo) >= 0
-                    ? Number(linea.cantidad) * Number(linea.costo)
-                    : 0;
+                const desgloseLinea =
+                  Number(linea.totalConIva) > 0
+                    ? desglosarTotalConIva(Number(linea.totalConIva), linea.ivaPct)
+                    : null;
                 return (
                   <div
                     key={linea.key}
                     className="rounded-md border border-washi-200 bg-washi-50/40 p-2"
                   >
-                    <div className="grid grid-cols-1 items-end gap-1.5 sm:grid-cols-[minmax(0,1.4fr)_7.5rem_5.5rem_6.5rem_auto]">
+                    <div className="grid grid-cols-1 items-end gap-1.5 sm:grid-cols-[minmax(0,1.2fr)_6rem_4.5rem_5.5rem_5.5rem_auto]">
                       <div className="min-w-0 space-y-0.5">
                         <label className="block text-[11px] font-medium text-sumi-700 sm:sr-only">
                           Insumo {index + 1}
@@ -417,16 +460,38 @@ export function CompraMermaForms({
 
                       <div className="space-y-0.5">
                         <label className="block text-[11px] font-medium text-sumi-700 sm:sr-only">
-                          Costo unitario
+                          IVA
+                        </label>
+                        <Select
+                          value={String(linea.ivaPct)}
+                          onChange={(e) =>
+                            actualizarLinea(linea.key, {
+                              ivaPct: Number(e.target.value) as TasaIvaCompra,
+                            })
+                          }
+                          required
+                          className="h-9 px-1 text-sm"
+                        >
+                          {TASAS_IVA_COMPRA.map((t) => (
+                            <option key={t.value} value={t.value}>
+                              {t.value === 0 ? "0%" : `${t.value}%`}
+                            </option>
+                          ))}
+                        </Select>
+                      </div>
+
+                      <div className="space-y-0.5">
+                        <label className="block text-[11px] font-medium text-sumi-700 sm:sr-only">
+                          Total con IVA
                         </label>
                         <Input
                           type="number"
                           step="0.01"
-                          min="0"
-                          placeholder="₡"
-                          value={linea.costo}
+                          min="0.01"
+                          placeholder="Total ₡"
+                          value={linea.totalConIva}
                           onChange={(e) =>
-                            actualizarLinea(linea.key, { costo: e.target.value })
+                            actualizarLinea(linea.key, { totalConIva: e.target.value })
                           }
                           required
                           className="h-9 px-2 text-sm"
@@ -449,14 +514,19 @@ export function CompraMermaForms({
                         )}
                       </div>
                     </div>
-                    {!match && linea.insumoNombre.trim() ? (
+                    {desgloseLinea ? (
+                      <p className="mt-1 text-[11px] text-sumi-600 tabular-nums">
+                        Sin IVA: {formatColon(desgloseLinea.subtotal)}
+                        {linea.ivaPct > 0
+                          ? ` · IVA ${linea.ivaPct}%: ${formatColon(desgloseLinea.totalImpuesto)}`
+                          : " · exento"}
+                        {!match && linea.insumoNombre.trim()
+                          ? " · insumo nuevo al catálogo"
+                          : ""}
+                      </p>
+                    ) : !match && linea.insumoNombre.trim() ? (
                       <p className="mt-1 text-[11px] text-sumi-600">
                         Insumo nuevo · se agregará al catálogo
-                        {lineaSubtotal > 0 ? ` · ${formatColon(lineaSubtotal)}` : ""}
-                      </p>
-                    ) : lineaSubtotal > 0 ? (
-                      <p className="mt-1 text-right text-[11px] text-sumi-600 tabular-nums">
-                        {formatColon(lineaSubtotal)}
                       </p>
                     ) : null}
                   </div>
@@ -486,28 +556,31 @@ export function CompraMermaForms({
               </FieldCounter>
               <div className="space-y-1">
                 <label className="block text-sm font-medium text-sumi-800">
-                  Subtotal (sin IVA)
+                  Total de la compra (con IVA)
                 </label>
                 <Input
                   type="number"
                   step="0.01"
                   min="0.01"
-                  placeholder="Monto ₡"
-                  value={subtotalManual}
-                  onChange={(e) => setSubtotalManual(e.target.value)}
+                  placeholder="Monto total ₡ como en la factura"
+                  value={totalManual}
+                  onChange={(e) => setTotalManual(e.target.value)}
                   required
                 />
+                <p className="text-xs text-sumi-600">
+                  Escribí el total de la factura; el subtotal sin IVA se calcula solo.
+                </p>
               </div>
             </>
           )}
 
           <div className="rounded-md border border-washi-200 bg-washi-50/60 px-3 py-2 text-sm text-sumi-800">
             <div className="flex justify-between gap-2">
-              <span>Subtotal</span>
+              <span>Subtotal (sin IVA)</span>
               <span className="tabular-nums">{formatColon(montosPreview.subtotal)}</span>
             </div>
             <div className="flex justify-between gap-2">
-              <span>Impuesto ({ivaPct}%)</span>
+              <span>Impuesto ({montosPreview.ivaLabel})</span>
               <span className="tabular-nums">{formatColon(montosPreview.totalImpuesto)}</span>
             </div>
             <div className="mt-1 flex justify-between gap-2 border-t border-washi-200 pt-1 font-medium">

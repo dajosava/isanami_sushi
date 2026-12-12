@@ -6,6 +6,8 @@ import {
   calcularMontosCompra,
   esCategoriaGasto,
   esTasaIvaCompra,
+  redondearColon,
+  tasaIvaCabecera,
 } from "@/lib/compras/categorias";
 import { LIMITES } from "@/lib/limites-campos";
 
@@ -118,7 +120,8 @@ export async function registrarCompra(input: {
   numeroFacturaProveedor?: string;
   fecha: string; // YYYY-MM-DD
   categoriaGasto: string;
-  impuestoIvaPct: number;
+  /** IVA del gasto (solo categorías que no son mercadería). */
+  impuestoIvaPct?: number;
   /** Subtotal manual (obligatorio si no es mercadería) */
   subtotal?: number;
   concepto?: string;
@@ -129,15 +132,14 @@ export async function registrarCompra(input: {
     unidadMedidaId: string;
     cantidad: number;
     costoUnitario: number;
+    /** IVA de esta línea (0, 1 o 13). */
+    impuestoIvaPct: number;
   }[];
 }) {
   const supabase = createClient();
 
   if (!esCategoriaGasto(input.categoriaGasto)) {
     return { ok: false as const, error: "Categoría de gasto no válida" };
-  }
-  if (!esTasaIvaCompra(Number(input.impuestoIvaPct))) {
-    return { ok: false as const, error: "Tasa de IVA no válida (0, 1 o 13)" };
   }
 
   if (!/^\d{4}-\d{2}-\d{2}$/.test(input.fecha)) {
@@ -162,9 +164,13 @@ export async function registrarCompra(input: {
     unidadMedidaId: string;
     cantidad: number;
     costoUnitario: number;
+    impuestoIvaPct: number;
+    subtotal: number;
+    totalImpuesto: number;
   }[] = [];
 
-  let subtotalBase = 0;
+  let montos: { subtotal: number; totalImpuesto: number; total: number };
+  let ivaCabecera: number;
 
   if (esMercaderia) {
     if (!input.items?.length) {
@@ -178,6 +184,9 @@ export async function registrarCompra(input: {
       if (!(it.costoUnitario >= 0)) {
         return { ok: false as const, error: "El costo unitario no es válido" };
       }
+      if (!esTasaIvaCompra(Number(it.impuestoIvaPct))) {
+        return { ok: false as const, error: "Tasa de IVA no válida (0, 1 o 13)" };
+      }
       const unidadMedidaId = it.unidadMedidaId?.trim() ?? "";
       if (!unidadMedidaId) {
         return {
@@ -189,21 +198,43 @@ export async function registrarCompra(input: {
       const insumo = await resolverInsumoId(supabase, it.insumoNombre, unidadMedidaId);
       if (!insumo.ok) return insumo;
 
+      const lineSub = redondearColon(it.cantidad * it.costoUnitario);
+      const lineMontos = calcularMontosCompra(lineSub, Number(it.impuestoIvaPct));
+
       itemsResueltos.push({
         insumoId: insumo.id,
         unidadMedidaId,
         cantidad: it.cantidad,
         costoUnitario: it.costoUnitario,
+        impuestoIvaPct: Number(it.impuestoIvaPct),
+        subtotal: lineMontos.subtotal,
+        totalImpuesto: lineMontos.totalImpuesto,
       });
     }
 
-    subtotalBase = itemsResueltos.reduce(
-      (acc, it) => acc + it.cantidad * it.costoUnitario,
-      0
+    const subtotal = redondearColon(
+      itemsResueltos.reduce((acc, it) => acc + it.subtotal, 0)
+    );
+    const totalImpuesto = redondearColon(
+      itemsResueltos.reduce((acc, it) => acc + it.totalImpuesto, 0)
+    );
+    montos = {
+      subtotal,
+      totalImpuesto,
+      total: redondearColon(subtotal + totalImpuesto),
+    };
+    ivaCabecera = tasaIvaCabecera(
+      itemsResueltos.map((it) => ({
+        ivaPct: it.impuestoIvaPct,
+        totalImpuesto: it.totalImpuesto,
+      }))
     );
   } else {
     if (!concepto) {
       return { ok: false as const, error: "Indica el concepto del gasto" };
+    }
+    if (!esTasaIvaCompra(Number(input.impuestoIvaPct))) {
+      return { ok: false as const, error: "Tasa de IVA no válida (0, 1 o 13)" };
     }
     const s = Number(input.subtotal);
     if (!Number.isFinite(s) || s < 0) {
@@ -212,10 +243,10 @@ export async function registrarCompra(input: {
     if (s === 0) {
       return { ok: false as const, error: "El subtotal debe ser mayor a cero" };
     }
-    subtotalBase = s;
+    montos = calcularMontosCompra(s, Number(input.impuestoIvaPct));
+    ivaCabecera = Number(input.impuestoIvaPct);
   }
 
-  const montos = calcularMontosCompra(subtotalBase, Number(input.impuestoIvaPct));
   const fechaIso = new Date(`${input.fecha}T12:00:00-06:00`).toISOString();
   const pagadoDesdeCaja = Boolean(input.pagadoDesdeCaja);
   const ahoraIso = new Date().toISOString();
@@ -226,7 +257,7 @@ export async function registrarCompra(input: {
     fecha: fechaIso,
     subtotal: montos.subtotal,
     total_impuesto: montos.totalImpuesto,
-    impuesto_iva_pct: Number(input.impuestoIvaPct),
+    impuesto_iva_pct: ivaCabecera,
     total: montos.total,
     categoria_gasto: input.categoriaGasto,
     concepto,
@@ -255,15 +286,29 @@ export async function registrarCompra(input: {
   }
 
   if (itemsResueltos.length > 0) {
-    const { error: errorItems } = await supabase.from("compras_items").insert(
-      itemsResueltos.map((it) => ({
-        compra_id: compra.id,
-        insumo_id: it.insumoId,
-        unidad_medida_id: it.unidadMedidaId,
-        cantidad: it.cantidad,
-        costo_unitario: it.costoUnitario,
-      }))
-    );
+    const rowsConIva = itemsResueltos.map((it) => ({
+      compra_id: compra.id,
+      insumo_id: it.insumoId,
+      unidad_medida_id: it.unidadMedidaId,
+      cantidad: it.cantidad,
+      costo_unitario: it.costoUnitario,
+      impuesto_iva_pct: it.impuestoIvaPct,
+    }));
+    let { error: errorItems } = await supabase.from("compras_items").insert(rowsConIva);
+
+    // Si la migración 0049 aún no está aplicada, reintentar sin IVA por línea
+    if (errorItems && /impuesto_iva_pct/i.test(errorItems.message)) {
+      const retry = await supabase.from("compras_items").insert(
+        itemsResueltos.map((it) => ({
+          compra_id: compra.id,
+          insumo_id: it.insumoId,
+          unidad_medida_id: it.unidadMedidaId,
+          cantidad: it.cantidad,
+          costo_unitario: it.costoUnitario,
+        }))
+      );
+      errorItems = retry.error;
+    }
 
     if (errorItems) return { ok: false as const, error: errorItems.message };
   }

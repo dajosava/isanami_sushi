@@ -5,26 +5,41 @@ import Link from "next/link";
 
 export default async function ComprasPage() {
   const supabase = createClient();
+  const itemsConIva =
+    "compras_items(cantidad, costo_unitario, impuesto_iva_pct, insumos(nombre), unidades_medida(nombre, abreviatura))";
+  const itemsSinIva =
+    "compras_items(cantidad, costo_unitario, insumos(nombre), unidades_medida(nombre, abreviatura))";
+  const selectConCajaIva =
+    `id, fecha, subtotal, total_impuesto, impuesto_iva_pct, total, estado, categoria_gasto, concepto, numero_factura_proveedor, pagado_desde_caja, proveedores(nombre), ${itemsConIva}`;
   const selectConCaja =
-    "id, fecha, subtotal, total_impuesto, impuesto_iva_pct, total, estado, categoria_gasto, concepto, numero_factura_proveedor, pagado_desde_caja, proveedores(nombre), compras_items(cantidad, costo_unitario, insumos(nombre), unidades_medida(nombre, abreviatura))";
+    `id, fecha, subtotal, total_impuesto, impuesto_iva_pct, total, estado, categoria_gasto, concepto, numero_factura_proveedor, pagado_desde_caja, proveedores(nombre), ${itemsSinIva}`;
   const selectSinCaja =
-    "id, fecha, subtotal, total_impuesto, impuesto_iva_pct, total, estado, categoria_gasto, concepto, numero_factura_proveedor, proveedores(nombre), compras_items(cantidad, costo_unitario, insumos(nombre), unidades_medida(nombre, abreviatura))";
+    `id, fecha, subtotal, total_impuesto, impuesto_iva_pct, total, estado, categoria_gasto, concepto, numero_factura_proveedor, proveedores(nombre), ${itemsSinIva}`;
 
-  const comprasRes = await supabase
-    .from("compras")
-    .select(selectConCaja)
-    .order("fecha", { ascending: false })
-    .limit(50);
+  async function fetchCompras() {
+    const conIva = await supabase
+      .from("compras")
+      .select(selectConCajaIva)
+      .order("fecha", { ascending: false })
+      .limit(50);
+    if (!conIva.error) return conIva.data;
+    const conCaja = await supabase
+      .from("compras")
+      .select(selectConCaja)
+      .order("fecha", { ascending: false })
+      .limit(50);
+    if (!conCaja.error) return conCaja.data;
+    const basico = await supabase
+      .from("compras")
+      .select(selectSinCaja)
+      .order("fecha", { ascending: false })
+      .limit(50);
+    return basico.data;
+  }
 
-  const [{ data: compras }, { data: proveedores }, { data: insumos }, { data: unidades }] =
+  const [compras, { data: proveedores }, { data: insumos }, { data: unidades }] =
     await Promise.all([
-      comprasRes.error
-        ? supabase
-            .from("compras")
-            .select(selectSinCaja)
-            .order("fecha", { ascending: false })
-            .limit(50)
-        : Promise.resolve(comprasRes),
+      fetchCompras(),
       supabase.from("proveedores").select("id, nombre").order("nombre"),
       supabase.from("insumos").select("id, nombre, unidad_medida_id").order("nombre"),
       supabase.from("unidades_medida").select("id, nombre, abreviatura").order("nombre"),

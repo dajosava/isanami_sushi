@@ -41,3 +41,41 @@ export function calcularMontosCompra(subtotal: number, ivaPct: number) {
   const total = redondearColon(base + impuesto);
   return { subtotal: base, totalImpuesto: impuesto, total };
 }
+
+/**
+ * Partir un monto con IVA incluido → subtotal + impuesto.
+ * Así el local solo digita el total de la factura/línea.
+ */
+export function desglosarTotalConIva(totalConIva: number, ivaPct: number) {
+  const total = redondearColon(Math.max(0, totalConIva));
+  if (!(ivaPct > 0)) {
+    return { subtotal: total, totalImpuesto: 0, total };
+  }
+  const subtotal = redondearColon(total / (1 + ivaPct / 100));
+  const totalImpuesto = redondearColon(total - subtotal);
+  return { subtotal, totalImpuesto, total };
+}
+
+/** Tasa a guardar en cabecera cuando hay varias líneas (uniforme o la de mayor impuesto). */
+export function tasaIvaCabecera(
+  lineas: { ivaPct: number; totalImpuesto: number }[]
+): TasaIvaCompra {
+  if (lineas.length === 0) return 13;
+  const tasas = [...new Set(lineas.map((l) => l.ivaPct))];
+  const unica = tasas[0];
+  if (tasas.length === 1 && unica != null && esTasaIvaCompra(unica)) return unica;
+
+  const porTasa = new Map<number, number>();
+  for (const l of lineas) {
+    porTasa.set(l.ivaPct, (porTasa.get(l.ivaPct) ?? 0) + l.totalImpuesto);
+  }
+  let mejor: TasaIvaCompra = 13;
+  let maxImp = -1;
+  for (const [pct, imp] of porTasa) {
+    if (esTasaIvaCompra(pct) && imp > maxImp) {
+      maxImp = imp;
+      mejor = pct;
+    }
+  }
+  return mejor;
+}

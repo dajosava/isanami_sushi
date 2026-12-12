@@ -8,6 +8,7 @@ import { one } from "@/lib/relations";
 interface CompraItemRow {
   cantidad: number;
   costo_unitario: number;
+  impuesto_iva_pct?: number | null;
   insumos: { nombre: string } | { nombre: string }[] | null;
   unidades_medida:
     | { nombre: string; abreviatura: string }
@@ -86,6 +87,10 @@ export function ComprasHistorial({ compras }: { compras: CompraRow[] }) {
                     <ul className="space-y-1">
                       {items.map((it, idx) => {
                         const unidad = one(it.unidades_medida);
+                        const ivaItem =
+                          it.impuesto_iva_pct != null
+                            ? Number(it.impuesto_iva_pct)
+                            : null;
                         return (
                           <li key={idx}>
                             <span className="font-medium">{one(it.insumos)?.nombre}</span>
@@ -96,6 +101,11 @@ export function ComprasHistorial({ compras }: { compras: CompraRow[] }) {
                             </span>
                             <span className="block text-xs text-sumi-600">
                               {formatColon(Number(it.costo_unitario))} / unidad
+                              {ivaItem != null
+                                ? ivaItem > 0
+                                  ? ` · IVA ${ivaItem}%`
+                                  : " · exento"
+                                : ""}
                             </span>
                           </li>
                         );
@@ -112,9 +122,34 @@ export function ComprasHistorial({ compras }: { compras: CompraRow[] }) {
                   </span>
                   <span className="block text-xs text-sumi-600">
                     Sub {formatColon(subtotal)}
-                    {impuesto > 0 || ivaPct > 0
-                      ? ` · IVA ${ivaPct}% ${formatColon(impuesto)}`
-                      : " · sin IVA"}
+                    {impuesto > 0
+                      ? (() => {
+                          const tasasItem = [
+                            ...new Set(
+                              items
+                                .map((it) =>
+                                  it.impuesto_iva_pct != null
+                                    ? Number(it.impuesto_iva_pct)
+                                    : null
+                                )
+                                .filter((n): n is number => n != null)
+                            ),
+                          ];
+                          const etiqueta =
+                            tasasItem.length > 1
+                              ? "mixto"
+                              : tasasItem.length === 1
+                                ? `${tasasItem[0]}%`
+                                : ivaPct > 0
+                                  ? `${ivaPct}%`
+                                  : null;
+                          return etiqueta
+                            ? ` · IVA ${etiqueta} ${formatColon(impuesto)}`
+                            : ` · IVA ${formatColon(impuesto)}`;
+                        })()
+                      : ivaPct > 0
+                        ? ` · IVA ${ivaPct}% ${formatColon(impuesto)}`
+                        : " · sin IVA"}
                   </span>
                   {compra.pagado_desde_caja ? (
                     <span className="mt-1 inline-block rounded bg-vermillion/15 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-vermillion">
