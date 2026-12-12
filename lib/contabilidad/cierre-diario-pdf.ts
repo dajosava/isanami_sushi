@@ -10,6 +10,17 @@ export type CierreDiarioPdfTotales = {
   total_sinpe: number;
   total_facturado: number;
   total_anulado: number;
+  /** Suma de subtotales (productos) de comprobantes cobrados. */
+  total_subtotal?: number;
+  /** Suma del 10% de servicio de mesa (total_servicio). Incluido en ventas. */
+  total_servicio?: number;
+};
+
+export type ServicioDetallePdf = {
+  numero_comprobante: string;
+  subtotal: number;
+  servicio: number;
+  total: number;
 };
 
 export type TurnoCajaPdf = {
@@ -93,6 +104,7 @@ export async function generarPdfCierreDiario(input: {
   turnos: TurnoCajaPdf[];
   ivaDetalle?: IvaDetallePdf[];
   conciliacion?: ConciliacionPagosPdf;
+  servicioDetalle?: ServicioDetallePdf[];
 }): Promise<Buffer> {
   const doc = await PDFDocument.create();
   const font = await doc.embedFont(StandardFonts.Helvetica);
@@ -162,10 +174,16 @@ export async function generarPdfCierreDiario(input: {
   const sinpe = conc?.sinpe ?? input.cierre.total_sinpe;
   const mixto = conc?.mixto ?? 0;
 
+  const totalSubtotal = input.cierre.total_subtotal ?? 0;
+  const totalServicio = input.cierre.total_servicio ?? 0;
+  const servicioLines = input.servicioDetalle ?? [];
+
   drawLines("Resumen de ventas del dia", 13, { bold: true });
   y -= 4;
   drawPair("Ventas totales", colon(input.cierre.total_ventas));
-  drawPair("IVA total", colon(input.cierre.total_iva));
+  drawPair("Subtotal productos", colon(totalSubtotal));
+  drawPair("Servicio 10% (mesa)", colon(totalServicio));
+  drawPair("IVA electronica", colon(input.cierre.total_iva));
   drawPair("Efectivo", colon(efectivo));
   drawPair("Tarjeta", colon(tarjeta));
   drawPair("SINPE", colon(sinpe));
@@ -174,6 +192,32 @@ export async function generarPdfCierreDiario(input: {
   }
   drawPair("Comprobantes cobrados", String(input.cierre.total_facturado));
   drawPair("Comprobantes anulados", String(input.cierre.total_anulado));
+  y -= 6;
+
+  drawLines("Servicio 10% (pedidos en mesa)", 13, { bold: true });
+  y -= 2;
+  drawLines(
+    "El 10% de servicio aplica a pedidos de salon/mesa y ya esta incluido en las ventas totales. Para llevar y delivery no llevan servicio.",
+    9,
+    { color: rgb(0.35, 0.35, 0.35) }
+  );
+  y -= 4;
+  drawPair("Total servicio del dia", colon(totalServicio));
+  drawPair("Comprobantes con servicio", String(servicioLines.length));
+  y -= 4;
+
+  if (servicioLines.length === 0) {
+    drawLines("Ningun comprobante cobrado del dia registro servicio de mesa.", 11);
+  } else {
+    for (const line of servicioLines) {
+      ensureSpace(56);
+      drawLines(line.numero_comprobante, 11, { bold: true });
+      drawPair("Subtotal", colon(line.subtotal));
+      drawPair("Servicio 10%", colon(line.servicio));
+      drawPair("Total comprobante", colon(line.total));
+      y -= 4;
+    }
+  }
   y -= 6;
 
   if (conc && conc.comprobantesMixto.length > 0) {

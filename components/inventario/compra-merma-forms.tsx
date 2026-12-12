@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, useTransition } from "react";
+import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -45,6 +45,30 @@ function hoyLocalYYYYMMDD() {
   return `${y}-${m}-${day}`;
 }
 
+type LineaCompra = {
+  key: string;
+  insumoNombre: string;
+  unidadId: string;
+  cantidad: string;
+  costo: string;
+};
+
+function nuevaLinea(): LineaCompra {
+  return {
+    key: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    insumoNombre: "",
+    unidadId: "",
+    cantidad: "",
+    costo: "",
+  };
+}
+
+function matchInsumo(nombre: string, insumos: InsumoOption[]) {
+  const n = nombre.trim().toLocaleLowerCase("es");
+  if (!n) return null;
+  return insumos.find((i) => i.nombre.trim().toLocaleLowerCase("es") === n) ?? null;
+}
+
 export function CompraMermaForms({
   proveedores,
   insumos,
@@ -67,10 +91,7 @@ export function CompraMermaForms({
   const [subtotalManual, setSubtotalManual] = useState("");
   const [pagadoDesdeCaja, setPagadoDesdeCaja] = useState(false);
 
-  const [insumoNombre, setInsumoNombre] = useState("");
-  const [unidadId, setUnidadId] = useState("");
-  const [cantidadCompra, setCantidadCompra] = useState("");
-  const [costo, setCosto] = useState("");
+  const [lineas, setLineas] = useState<LineaCompra[]>([nuevaLinea()]);
 
   const [insumoMermaId, setInsumoMermaId] = useState("");
   const [cantidadMerma, setCantidadMerma] = useState("");
@@ -78,30 +99,42 @@ export function CompraMermaForms({
 
   const esMercaderia = categoria === "mercaderia";
 
-  const insumoMatch = useMemo(() => {
-    const n = insumoNombre.trim().toLocaleLowerCase("es");
-    if (!n) return null;
-    return (
-      insumos.find((i) => i.nombre.trim().toLocaleLowerCase("es") === n) ?? null
+  function actualizarLinea(key: string, patch: Partial<LineaCompra>) {
+    setLineas((prev) =>
+      prev.map((l) => {
+        if (l.key !== key) return l;
+        const next = { ...l, ...patch };
+        if (patch.insumoNombre != null) {
+          const match = matchInsumo(patch.insumoNombre, insumos);
+          if (match?.unidad_medida_id) {
+            next.unidadId = match.unidad_medida_id;
+          }
+        }
+        return next;
+      })
     );
-  }, [insumoNombre, insumos]);
+  }
 
-  useEffect(() => {
-    if (insumoMatch?.unidad_medida_id) {
-      setUnidadId(insumoMatch.unidad_medida_id);
-    }
-  }, [insumoMatch?.id, insumoMatch?.unidad_medida_id]);
+  function agregarLinea() {
+    setLineas((prev) => [...prev, nuevaLinea()]);
+  }
+
+  function quitarLinea(key: string) {
+    setLineas((prev) => (prev.length <= 1 ? prev : prev.filter((l) => l.key !== key)));
+  }
 
   const subtotalPreview = useMemo(() => {
     if (esMercaderia) {
-      const c = Number(cantidadCompra);
-      const u = Number(costo);
-      if (!(c > 0) || !(u >= 0)) return 0;
-      return c * u;
+      return lineas.reduce((acc, l) => {
+        const c = Number(l.cantidad);
+        const u = Number(l.costo);
+        if (!(c > 0) || !(u >= 0)) return acc;
+        return acc + c * u;
+      }, 0);
     }
     const s = Number(subtotalManual);
     return Number.isFinite(s) && s > 0 ? s : 0;
-  }, [esMercaderia, cantidadCompra, costo, subtotalManual]);
+  }, [esMercaderia, lineas, subtotalManual]);
 
   const montosPreview = useMemo(
     () => calcularMontosCompra(subtotalPreview, ivaPct),
@@ -110,9 +143,25 @@ export function CompraMermaForms({
 
   function onCompra(e: React.FormEvent) {
     e.preventDefault();
-    if (esMercaderia && !unidadId) {
-      toast("Selecciona la unidad de medida", "peligro");
-      return;
+    if (esMercaderia) {
+      for (const [i, l] of lineas.entries()) {
+        if (!l.insumoNombre.trim()) {
+          toast(`Línea ${i + 1}: indica el insumo`, "peligro");
+          return;
+        }
+        if (!l.unidadId) {
+          toast(`Línea ${i + 1}: selecciona la unidad de medida`, "peligro");
+          return;
+        }
+        if (!(Number(l.cantidad) > 0)) {
+          toast(`Línea ${i + 1}: la cantidad debe ser mayor a cero`, "peligro");
+          return;
+        }
+        if (!(Number(l.costo) >= 0) || l.costo.trim() === "") {
+          toast(`Línea ${i + 1}: indica el costo unitario`, "peligro");
+          return;
+        }
+      }
     }
     startTransition(async () => {
       const result = await registrarCompra({
@@ -125,25 +174,26 @@ export function CompraMermaForms({
         subtotal: esMercaderia ? undefined : Number(subtotalManual),
         pagadoDesdeCaja,
         items: esMercaderia
-          ? [
-              {
-                insumoNombre,
-                unidadMedidaId: unidadId,
-                cantidad: Number(cantidadCompra),
-                costoUnitario: Number(costo),
-              },
-            ]
+          ? lineas.map((l) => ({
+              insumoNombre: l.insumoNombre,
+              unidadMedidaId: l.unidadId,
+              cantidad: Number(l.cantidad),
+              costoUnitario: Number(l.costo),
+            }))
           : undefined,
       });
       if (!result.ok) {
         toast(result.error, "peligro");
         return;
       }
+      const huboNuevo = esMercaderia
+        ? lineas.some((l) => !matchInsumo(l.insumoNombre, insumos))
+        : false;
       toast(
         esMercaderia
-          ? insumoMatch
-            ? "Compra registrada"
-            : "Compra registrada · insumo agregado al catálogo"
+          ? huboNuevo
+            ? "Compra registrada · insumos nuevos agregados al catálogo"
+            : "Compra registrada"
           : "Gasto registrado",
         "exito"
       );
@@ -153,10 +203,7 @@ export function CompraMermaForms({
       setConcepto("");
       setSubtotalManual("");
       setPagadoDesdeCaja(false);
-      setInsumoNombre("");
-      setUnidadId("");
-      setCantidadCompra("");
-      setCosto("");
+      setLineas([nuevaLinea()]);
       router.refresh();
     });
   }
@@ -185,7 +232,14 @@ export function CompraMermaForms({
     proveedorNombre.trim() &&
     fecha &&
     (esMercaderia
-      ? insumoNombre.trim() && unidadId && Number(cantidadCompra) > 0
+      ? lineas.every(
+          (l) =>
+            l.insumoNombre.trim() &&
+            l.unidadId &&
+            Number(l.cantidad) > 0 &&
+            l.costo.trim() !== "" &&
+            Number(l.costo) >= 0
+        )
       : concepto.trim() && Number(subtotalManual) > 0);
 
   return (
@@ -269,67 +323,150 @@ export function CompraMermaForms({
           </div>
 
           {esMercaderia ? (
-            <>
-              <FieldCounter label="Insumo" value={insumoNombre} max={LIMITES.insumoNombre}>
-                <Input
-                  list="insumos-sugeridos"
-                  placeholder="Ej. Arroz sushi"
-                  value={insumoNombre}
-                  onChange={(e) =>
-                    setInsumoNombre(e.target.value.slice(0, LIMITES.insumoNombre))
-                  }
-                  required
-                  maxLength={LIMITES.insumoNombre}
-                />
-              </FieldCounter>
+            <div className="space-y-3">
               <datalist id="insumos-sugeridos">
                 {insumos.map((i) => (
                   <option key={i.id} value={i.nombre} />
                 ))}
               </datalist>
 
-              <div className="space-y-1">
-                <label className="block text-sm font-medium text-sumi-800">
-                  Unidad de medida
-                </label>
-                <Select value={unidadId} onChange={(e) => setUnidadId(e.target.value)} required>
-                  <option value="" disabled>
-                    Selecciona (kg, g, l, paquete…)
-                  </option>
-                  {unidades.map((u) => (
-                    <option key={u.id} value={u.id}>
-                      {u.nombre} ({u.abreviatura})
-                    </option>
-                  ))}
-                </Select>
-                {!insumoMatch && insumoNombre.trim() ? (
-                  <p className="text-xs text-sumi-600">
-                    Insumo nuevo: esta unidad quedará en el catálogo.
-                  </p>
-                ) : null}
+              <div className="hidden gap-1.5 px-1 text-[11px] font-medium text-sumi-700 sm:grid sm:grid-cols-[minmax(0,1.4fr)_7.5rem_5.5rem_6.5rem_auto]">
+                <span>Insumo</span>
+                <span>Unidad</span>
+                <span>Cant.</span>
+                <span>Costo ₡</span>
+                <span className="w-8" />
               </div>
 
-              <div className="grid grid-cols-2 gap-2">
-                <Input
-                  type="number"
-                  step="0.001"
-                  min="0.001"
-                  placeholder="Cantidad (ej. 2)"
-                  value={cantidadCompra}
-                  onChange={(e) => setCantidadCompra(e.target.value)}
-                  required
-                />
-                <Input
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  placeholder="Costo unitario ₡ (sin IVA)"
-                  value={costo}
-                  onChange={(e) => setCosto(e.target.value)}
-                  required
-                />
-              </div>
-            </>
+              {lineas.map((linea, index) => {
+                const match = matchInsumo(linea.insumoNombre, insumos);
+                const lineaSubtotal =
+                  Number(linea.cantidad) > 0 && Number(linea.costo) >= 0
+                    ? Number(linea.cantidad) * Number(linea.costo)
+                    : 0;
+                return (
+                  <div
+                    key={linea.key}
+                    className="rounded-md border border-washi-200 bg-washi-50/40 p-2"
+                  >
+                    <div className="grid grid-cols-1 items-end gap-1.5 sm:grid-cols-[minmax(0,1.4fr)_7.5rem_5.5rem_6.5rem_auto]">
+                      <div className="min-w-0 space-y-0.5">
+                        <label className="block text-[11px] font-medium text-sumi-700 sm:sr-only">
+                          Insumo {index + 1}
+                        </label>
+                        <Input
+                          list="insumos-sugeridos"
+                          placeholder="Nombre"
+                          value={linea.insumoNombre}
+                          onChange={(e) =>
+                            actualizarLinea(linea.key, {
+                              insumoNombre: e.target.value.slice(0, LIMITES.insumoNombre),
+                            })
+                          }
+                          required
+                          maxLength={LIMITES.insumoNombre}
+                          className="h-9 px-2 text-sm"
+                        />
+                      </div>
+
+                      <div className="space-y-0.5">
+                        <label className="block text-[11px] font-medium text-sumi-700 sm:sr-only">
+                          Unidad
+                        </label>
+                        <Select
+                          value={linea.unidadId}
+                          onChange={(e) =>
+                            actualizarLinea(linea.key, { unidadId: e.target.value })
+                          }
+                          required
+                          className="h-9 px-2 text-sm"
+                          title={
+                            !match && linea.insumoNombre.trim()
+                              ? "Insumo nuevo: esta unidad quedará en el catálogo"
+                              : undefined
+                          }
+                        >
+                          <option value="" disabled>
+                            Unidad
+                          </option>
+                          {unidades.map((u) => (
+                            <option key={u.id} value={u.id}>
+                              {u.abreviatura || u.nombre}
+                            </option>
+                          ))}
+                        </Select>
+                      </div>
+
+                      <div className="space-y-0.5">
+                        <label className="block text-[11px] font-medium text-sumi-700 sm:sr-only">
+                          Cantidad
+                        </label>
+                        <Input
+                          type="number"
+                          step="0.001"
+                          min="0.001"
+                          placeholder="Cant."
+                          value={linea.cantidad}
+                          onChange={(e) =>
+                            actualizarLinea(linea.key, { cantidad: e.target.value })
+                          }
+                          required
+                          className="h-9 px-2 text-sm"
+                        />
+                      </div>
+
+                      <div className="space-y-0.5">
+                        <label className="block text-[11px] font-medium text-sumi-700 sm:sr-only">
+                          Costo unitario
+                        </label>
+                        <Input
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          placeholder="₡"
+                          value={linea.costo}
+                          onChange={(e) =>
+                            actualizarLinea(linea.key, { costo: e.target.value })
+                          }
+                          required
+                          className="h-9 px-2 text-sm"
+                        />
+                      </div>
+
+                      <div className="flex h-9 items-center justify-end">
+                        {lineas.length > 1 ? (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            className="h-9 w-8 shrink-0 px-0 text-sm text-sumi-700"
+                            onClick={() => quitarLinea(linea.key)}
+                            aria-label={`Quitar insumo ${index + 1}`}
+                          >
+                            ×
+                          </Button>
+                        ) : (
+                          <span className="inline-block w-8" />
+                        )}
+                      </div>
+                    </div>
+                    {!match && linea.insumoNombre.trim() ? (
+                      <p className="mt-1 text-[11px] text-sumi-600">
+                        Insumo nuevo · se agregará al catálogo
+                        {lineaSubtotal > 0 ? ` · ${formatColon(lineaSubtotal)}` : ""}
+                      </p>
+                    ) : lineaSubtotal > 0 ? (
+                      <p className="mt-1 text-right text-[11px] text-sumi-600 tabular-nums">
+                        {formatColon(lineaSubtotal)}
+                      </p>
+                    ) : null}
+                  </div>
+                );
+              })}
+
+              <Button type="button" variant="secondary" onClick={agregarLinea}>
+                + Agregar otro insumo
+              </Button>
+            </div>
           ) : (
             <>
               <FieldCounter
