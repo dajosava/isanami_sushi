@@ -27,15 +27,18 @@ interface Usuario {
 }
 
 const ROLES = ["admin", "gerente", "mesero", "cocina", "cajero", "contador"] as const;
+const DOMINIO_EMAIL = "@isanami.com";
 
 function ModulosCheckboxes({
   value,
   onChange,
   idPrefix,
+  compact = false,
 }: {
   value: ModuloId[];
   onChange: (next: ModuloId[]) => void;
   idPrefix: string;
+  compact?: boolean;
 }) {
   function toggle(id: ModuloId) {
     if (id === "acerca") return;
@@ -43,31 +46,30 @@ function ModulosCheckboxes({
     else onChange([...value, id]);
   }
 
+  const visibles = MODULOS_APP.filter((m) => m.id !== "acerca");
+
   return (
-    <div className="space-y-2">
-      <p className="text-sm font-medium text-sumi-800">Acceso a módulos</p>
-      <p className="text-xs text-sumi-600">
-        Marcá qué secciones del app puede ver este empleado en el menú.
-      </p>
-      <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
-        {MODULOS_APP.map((m) => {
+    <div className={compact ? "space-y-1" : "space-y-1.5"}>
+      {!compact ? (
+        <p className="text-xs font-medium text-sumi-800">Módulos de acceso</p>
+      ) : null}
+      <div className="grid grid-cols-2 gap-x-2 gap-y-0.5 sm:grid-cols-3">
+        {visibles.map((m) => {
           const checked = value.includes(m.id);
-          const locked = m.id === "acerca";
           return (
             <label
               key={m.id}
               htmlFor={`${idPrefix}-${m.id}`}
-              className="flex cursor-pointer items-center gap-2 rounded-md border border-washi-200 bg-washi-50/50 px-2 py-1.5 text-sm text-sumi-800"
+              className="flex cursor-pointer items-center gap-1.5 py-0.5 text-xs text-sumi-800"
             >
               <input
                 id={`${idPrefix}-${m.id}`}
                 type="checkbox"
                 checked={checked}
-                disabled={locked}
                 onChange={() => toggle(m.id)}
-                className="h-4 w-4 accent-vermillion"
+                className="h-3.5 w-3.5 shrink-0 accent-vermillion"
               />
-              <span>{m.label}</span>
+              <span className="truncate">{m.label}</span>
             </label>
           );
         })}
@@ -85,7 +87,7 @@ export function UsuariosAdminClient({
 }) {
   const router = useRouter();
   const [nombre, setNombre] = useState("");
-  const [email, setEmail] = useState("");
+  const [emailLocal, setEmailLocal] = useState("");
   const [password, setPassword] = useState("");
   const [rol, setRol] = useState<string>("mesero");
   const [modulos, setModulos] = useState<ModuloId[]>(() => modulosPorDefectoRol("mesero"));
@@ -108,7 +110,21 @@ export function UsuariosAdminClient({
     setEditModulos(modulosPorDefectoRol(nuevo as Rol));
   }
 
+  function onEmailLocalChange(raw: string) {
+    const sinEspacios = raw.trim().toLowerCase();
+    const local = sinEspacios.includes("@")
+      ? sinEspacios.split("@")[0] ?? ""
+      : sinEspacios;
+    setEmailLocal(local.replace(/[^a-z0-9._+-]/g, ""));
+  }
+
   function crear() {
+    const local = emailLocal.trim().toLowerCase();
+    if (!local) {
+      toast("Indicá el usuario del correo", "peligro");
+      return;
+    }
+    const email = `${local}${DOMINIO_EMAIL}`;
     startTransition(async () => {
       const result = await crearUsuario({
         nombre,
@@ -123,7 +139,7 @@ export function UsuariosAdminClient({
       }
       toast("Usuario creado", "exito");
       setNombre("");
-      setEmail("");
+      setEmailLocal("");
       setPassword("");
       setRol("mesero");
       setModulos(modulosPorDefectoRol("mesero"));
@@ -206,36 +222,52 @@ export function UsuariosAdminClient({
     });
   }
 
+  const editandoUsuario = editId ? usuarios.find((u) => u.id === editId) : null;
+
   return (
     <>
       {pending ? <LoadingOverlay label="Guardando usuario..." /> : null}
-      <div className="space-y-3">
-        <Card className="max-w-2xl">
-          <CardHeader>
-            <CardTitle>Nuevo usuario</CardTitle>
+      <div className="grid gap-3 lg:grid-cols-[minmax(16rem,20rem)_minmax(0,1fr)] lg:items-start">
+        {/* Crear: columna fija a la izquierda en desktop */}
+        <Card className="lg:sticky lg:top-3">
+          <CardHeader className="pb-2 pt-4">
+            <CardTitle className="text-base">Nuevo usuario</CardTitle>
           </CardHeader>
-          <CardContent className="space-y-3">
+          <CardContent className="space-y-2.5 pt-3">
             <Input
               placeholder="Nombre completo"
               value={nombre}
               onChange={(e) => setNombre(e.target.value)}
+              className="h-9"
             />
-            <Input
-              type="email"
-              placeholder="correo@ejemplo.com"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-            />
+            <div className="flex items-stretch overflow-hidden rounded-md border border-gold/35 bg-washi-50">
+              <Input
+                type="text"
+                inputMode="email"
+                autoComplete="off"
+                placeholder="usuario"
+                value={emailLocal}
+                onChange={(e) => onEmailLocalChange(e.target.value)}
+                className="h-9 rounded-none border-0 bg-transparent shadow-none focus-visible:ring-0"
+              />
+              <span className="flex shrink-0 items-center border-l border-gold/25 bg-washi-100 px-2 text-xs font-medium text-sumi-800">
+                {DOMINIO_EMAIL}
+              </span>
+            </div>
             <Input
               type="password"
-              placeholder="Contraseña temporal"
+              name="nueva-contrasena"
+              autoComplete="new-password"
+              placeholder="contraseña"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
+              className="h-9"
             />
-            <Select value={rol} onChange={(e) => onRolCrearChange(e.target.value)}>
-              <option value="" disabled>
-                Selecciona un rol
-              </option>
+            <Select
+              value={rol}
+              onChange={(e) => onRolCrearChange(e.target.value)}
+              className="h-9"
+            >
               {ROLES.map((r) => (
                 <option key={r} value={r}>
                   {r}
@@ -246,145 +278,157 @@ export function UsuariosAdminClient({
               idPrefix="nuevo"
               value={modulos}
               onChange={setModulos}
+              compact
             />
-            <Button onClick={crear} disabled={pending || !nombre || !email || !password}>
+            <Button
+              onClick={crear}
+              disabled={pending || !nombre || !emailLocal.trim() || !password}
+              className="w-full"
+            >
               Crear usuario
             </Button>
           </CardContent>
         </Card>
 
-        <Card className="overflow-x-auto">
-          <CardHeader>
-            <CardTitle>Usuarios del sistema</CardTitle>
-            <p className="text-sm font-normal text-sumi-600">
-              En edición también podés ajustar los módulos de acceso de cada empleado.
-            </p>
+        {/* Lista con scroll propio */}
+        <Card className="min-w-0 overflow-hidden">
+          <CardHeader className="pb-2 pt-4">
+            <CardTitle className="text-base">Usuarios ({usuarios.length})</CardTitle>
           </CardHeader>
-          <CardContent className="overflow-x-auto p-0">
-            <table className="isanami-table w-full text-sm">
-              <thead className="text-left">
-                <tr>
-                  <th className="px-4 py-2">Nombre</th>
-                  <th className="px-4 py-2">Rol</th>
-                  <th className="px-4 py-2">Módulos</th>
-                  <th className="px-4 py-2">Estado</th>
-                  <th className="px-4 py-2">Acciones</th>
-                </tr>
-              </thead>
-              <tbody>
-                {usuarios.map((u) => {
-                  const editando = editId === u.id;
-                  const modsVista =
-                    u.modulos.length > 0
-                      ? u.modulos
-                      : modulosPorDefectoRol(u.rol as Rol);
-                  return (
-                    <tr key={u.id} className="border-b border-washi-200 align-top">
-                      <td className="px-4 py-2">
-                        {editando ? (
-                          <Input
-                            value={editNombre}
-                            onChange={(e) => setEditNombre(e.target.value)}
-                            placeholder="Nombre del usuario"
-                            maxLength={80}
-                            className="min-w-[10rem]"
-                          />
-                        ) : (
-                          u.nombre
-                        )}
-                      </td>
-                      <td className="px-4 py-2">
-                        {editando ? (
-                          <Select
-                            value={editRol}
-                            onChange={(e) => onRolEditarChange(e.target.value)}
-                            className="min-w-[8rem]"
-                          >
-                            {ROLES.map((r) => (
-                              <option key={r} value={r}>
-                                {r}
-                              </option>
-                            ))}
-                          </Select>
-                        ) : (
+          <CardContent className="px-0 pb-0 pt-2">
+            <div
+              className={
+                usuarios.length > 8 ? "max-h-[32rem] overflow-auto" : "overflow-x-auto"
+              }
+            >
+              <table className="isanami-table w-full text-sm">
+                <thead className="sticky top-0 z-10 text-left">
+                  <tr>
+                    <th className="bg-washi-dim px-3 py-2.5">Nombre</th>
+                    <th className="bg-washi-dim px-3 py-2.5">Rol</th>
+                    <th className="bg-washi-dim px-3 py-2.5">Módulos</th>
+                    <th className="bg-washi-dim px-3 py-2.5">Estado</th>
+                    <th className="bg-washi-dim px-3 py-2.5">Acciones</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {usuarios.map((u) => {
+                    const editando = editId === u.id;
+                    const modsVista =
+                      u.modulos.length > 0
+                        ? u.modulos
+                        : modulosPorDefectoRol(u.rol as Rol);
+                    const nMods = modsVista.filter((m) => m !== "acerca").length;
+                    return (
+                      <tr
+                        key={u.id}
+                        className={`border-b border-washi-200 ${editando ? "bg-vermillion/5" : ""}`}
+                      >
+                        <td className="px-3 py-2 font-medium">{u.nombre}</td>
+                        <td className="px-3 py-2">
                           <Badge tono="info">{u.rol}</Badge>
-                        )}
-                      </td>
-                      <td className="px-4 py-2">
-                        {editando ? (
-                          <div className="min-w-[16rem] max-w-md">
-                            <ModulosCheckboxes
-                              idPrefix={`edit-${u.id}`}
-                              value={editModulos}
-                              onChange={setEditModulos}
-                            />
-                          </div>
-                        ) : (
-                          <p className="max-w-xs text-xs text-sumi-700">
-                            {modsVista
-                              .filter((m) => m !== "acerca")
-                              .map(
-                                (id) =>
-                                  MODULOS_APP.find((m) => m.id === id)?.label ?? id
-                              )
-                              .join(" · ") || "—"}
-                          </p>
-                        )}
-                      </td>
-                      <td className="px-4 py-2">
-                        {editando ? (
-                          <label className="inline-flex items-center gap-2 text-sm">
-                            <input
-                              type="checkbox"
-                              checked={editActivo}
-                              onChange={(e) => setEditActivo(e.target.checked)}
-                              disabled={u.id === usuarioActualId}
-                            />
-                            {editActivo ? "Activo" : "Inactivo"}
-                          </label>
-                        ) : (
+                        </td>
+                        <td className="px-3 py-2 text-xs text-sumi-700">
+                          {nMods} módulo{nMods === 1 ? "" : "s"}
+                        </td>
+                        <td className="px-3 py-2">
                           <Badge tono={u.activo ? "exito" : "neutro"}>
                             {u.activo ? "Activo" : "Inactivo"}
                           </Badge>
-                        )}
-                      </td>
-                      <td className="px-4 py-2">
-                        {editando ? (
-                          <div className="flex flex-wrap gap-2">
-                            <Button type="button" onClick={guardarEdicion} disabled={pending}>
-                              Guardar
-                            </Button>
-                            <Button
-                              type="button"
-                              variant="secondary"
-                              onClick={cancelarEdicion}
-                              disabled={pending}
-                            >
-                              Cancelar
-                            </Button>
-                          </div>
-                        ) : (
+                        </td>
+                        <td className="px-3 py-2">
                           <div className="flex flex-wrap items-center gap-2">
                             <EditIconButton
-                              onClick={() => empezarEdicion(u)}
-                              label={`Editar ${u.nombre}`}
+                              onClick={() =>
+                                editando ? cancelarEdicion() : empezarEdicion(u)
+                              }
+                              label={
+                                editando
+                                  ? `Cerrar edición de ${u.nombre}`
+                                  : `Editar ${u.nombre}`
+                              }
                             />
                             <button
                               type="button"
-                              className="text-sm text-sumi-600 underline-offset-2 hover:underline"
+                              className="text-xs text-sumi-600 underline-offset-2 hover:underline"
                               onClick={() => toggleActivoRapido(u)}
                               disabled={u.id === usuarioActualId && u.activo}
                             >
                               {u.activo ? "Desactivar" : "Reactivar"}
                             </button>
                           </div>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Panel de edición compacto bajo la lista */}
+            {editandoUsuario ? (
+              <div className="border-t border-washi-200 bg-washi-50/80 p-3">
+                <p className="mb-2 text-sm font-medium text-sumi-900">
+                  Editar · {editandoUsuario.nombre}
+                </p>
+                <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                  <Input
+                    value={editNombre}
+                    onChange={(e) => setEditNombre(e.target.value)}
+                    placeholder="Nombre"
+                    maxLength={80}
+                    className="h-9"
+                  />
+                  <Select
+                    value={editRol}
+                    onChange={(e) => onRolEditarChange(e.target.value)}
+                    className="h-9"
+                  >
+                    {ROLES.map((r) => (
+                      <option key={r} value={r}>
+                        {r}
+                      </option>
+                    ))}
+                  </Select>
+                  <label className="inline-flex h-9 items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={editActivo}
+                      onChange={(e) => setEditActivo(e.target.checked)}
+                      disabled={editId === usuarioActualId}
+                      className="accent-vermillion"
+                    />
+                    {editActivo ? "Activo" : "Inactivo"}
+                  </label>
+                  <div className="flex gap-2">
+                    <Button
+                      type="button"
+                      onClick={guardarEdicion}
+                      disabled={pending}
+                      className="h-9 flex-1"
+                    >
+                      Guardar
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      onClick={cancelarEdicion}
+                      disabled={pending}
+                      className="h-9"
+                    >
+                      Cancelar
+                    </Button>
+                  </div>
+                </div>
+                <div className="mt-2 rounded-md border border-washi-200 bg-washi px-2 py-2">
+                  <ModulosCheckboxes
+                    idPrefix={`edit-${editId}`}
+                    value={editModulos}
+                    onChange={setEditModulos}
+                  />
+                </div>
+              </div>
+            ) : null}
           </CardContent>
         </Card>
       </div>

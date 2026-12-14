@@ -66,9 +66,19 @@ export async function crearUsuario(input: unknown) {
   const parsed = crearUsuarioSchema.safeParse(input);
   if (!parsed.success) return { ok: false as const, error: "Datos invalidos" };
 
+  const DOMINIO = "@isanami.com";
+  const emailRaw = parsed.data.email.trim().toLowerCase();
+  const local = emailRaw.includes("@")
+    ? (emailRaw.split("@")[0] ?? "")
+    : emailRaw;
+  if (!local || !/^[a-z0-9._+-]+$/.test(local)) {
+    return { ok: false as const, error: "Usuario de correo no válido" };
+  }
+  const email = `${local}${DOMINIO}`;
+
   const admin = createServiceRoleClient();
   const { data, error } = await admin.auth.admin.createUser({
-    email: parsed.data.email,
+    email,
     password: parsed.data.password,
     email_confirm: true,
     user_metadata: { nombre: parsed.data.nombre, rol: parsed.data.rol },

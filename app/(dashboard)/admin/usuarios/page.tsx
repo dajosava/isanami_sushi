@@ -37,10 +37,7 @@ export default async function UsuariosPage() {
 
   return (
     <div>
-      <h1 className="mb-2 font-display text-2xl">Usuarios</h1>
-      <p className="mb-6 text-sm text-washi/75">
-        Edita nombres, roles, módulos de acceso y desactiva cuentas temporalmente.
-      </p>
+      <h1 className="mb-3 font-display text-2xl">Usuarios</h1>
       <UsuariosAdminClient
         usuarioActualId={actual.id}
         usuarios={(usuariosRaw ?? []).map((u) => {
