@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toast";
 import { formatColon } from "@/lib/utils";
 import { LoadingOverlay } from "@/components/ui/page-loader";
@@ -17,6 +18,7 @@ import {
   anularPedido,
   eliminarItemPedido,
 } from "@/actions/pedidos.actions";
+import { LIMITES } from "@/lib/limites-campos";
 import { esNombreClienteValido } from "@/lib/validators/pedido.schema";
 import { PokeArmadoDialog } from "@/components/pedidos/poke-armado-dialog";
 import {
@@ -135,6 +137,8 @@ export function MesaPedidoClient({
   const [categoriaActiva, setCategoriaActiva] = useState(categorias[0]?.id ?? "");
   const [nombreCliente, setNombreCliente] = useState(pedidoActivo?.nombre_cliente ?? "");
   const [pokeProducto, setPokeProducto] = useState<ProductoMenu | null>(null);
+  const [showAnular, setShowAnular] = useState(false);
+  const [motivoAnulacion, setMotivoAnulacion] = useState("");
 
   const cartTotal = useMemo(
     () => cart.reduce((acc, line) => acc + line.precio * line.cantidad, 0),
@@ -309,22 +313,26 @@ export function MesaPedidoClient({
     });
   }
 
-  function deshacerPedido() {
+  function confirmarAnularPedido() {
     if (!pedidoActivo) return;
-    const ok = window.confirm(
-      tipo === "para_llevar"
-        ? "¿Anular este pedido para llevar? Se quitan las comandas de cocina."
-        : "¿Anular este pedido? Se libera la mesa y se quitan las comandas de cocina."
-    );
-    if (!ok) return;
+    const motivo = motivoAnulacion.trim();
+    if (motivo.length < LIMITES.motivoAnulacionMin) {
+      toast(
+        `Indicá el motivo de anulación (mín. ${LIMITES.motivoAnulacionMin} caracteres)`,
+        "peligro"
+      );
+      return;
+    }
 
     startTransition(async () => {
-      const result = await anularPedido(pedidoActivo.id);
+      const result = await anularPedido(pedidoActivo.id, motivo);
       if (!result.ok) {
         toast(result.error, "peligro");
         return;
       }
       setCart([]);
+      setShowAnular(false);
+      setMotivoAnulacion("");
       toast("Pedido anulado", "exito");
       if (tipo === "para_llevar") {
         startNav("Cargando pedidos...");
@@ -624,9 +632,56 @@ export function MesaPedidoClient({
                       Cobrar
                     </Link>
                   )}
-                  <Button variant="danger" disabled={pending} onClick={deshacerPedido}>
-                    Anular pedido
-                  </Button>
+                  {!showAnular ? (
+                    <Button
+                      variant="danger"
+                      disabled={pending}
+                      onClick={() => setShowAnular(true)}
+                    >
+                      Anular pedido
+                    </Button>
+                  ) : (
+                    <div className="space-y-2 rounded-md border border-vermillion/30 bg-vermillion/5 p-2">
+                      <p className="text-xs text-sumi-700">
+                        {tipo === "para_llevar"
+                          ? "Se quitan las comandas de cocina. Indicá por qué se anula."
+                          : "Se libera la mesa y se quitan las comandas. Indicá por qué se anula."}
+                      </p>
+                      <Textarea
+                        rows={2}
+                        placeholder="Motivo de anulación (obligatorio)"
+                        value={motivoAnulacion}
+                        onChange={(e) =>
+                          setMotivoAnulacion(
+                            e.target.value.slice(0, LIMITES.motivoAnulacion)
+                          )
+                        }
+                        maxLength={LIMITES.motivoAnulacion}
+                      />
+                      <div className="flex flex-wrap gap-2">
+                        <Button
+                          variant="danger"
+                          disabled={pending}
+                          onClick={confirmarAnularPedido}
+                          className="text-xs"
+                        >
+                          Confirmar anulación
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          className="text-xs"
+                          disabled={pending}
+                          onClick={() => {
+                            setShowAnular(false);
+                            setMotivoAnulacion("");
+                          }}
+                        >
+                          Cancelar
+                        </Button>
+                      </div>
+                    </div>
+                  )}
                 </div>
               </>
             ) : (
@@ -641,30 +696,69 @@ export function MesaPedidoClient({
           <p className="mb-2 text-xs font-medium uppercase tracking-wide text-washi-50/90">
             Cuenta · {pedidoActivo.estado}
           </p>
-          <div className="flex flex-wrap gap-2">
-            {(pedidoActivo.estado === "abierto" ||
-              (pedidoActivo.pedido_items ?? []).some((i) => i.estado_cocina === "pendiente")) && (
-              <Button disabled={pending} onClick={enviarACocina} className="min-h-11 flex-1">
-                Enviar a cocina
-              </Button>
-            )}
-            {puedeCobrar && (
-              <Link
-                href={`/ventas/nueva/${pedidoActivo.id}`}
-                className="inline-flex min-h-11 flex-1 items-center justify-center rounded-md bg-wasabi-500 px-4 py-2 text-sm font-medium text-white hover:opacity-90"
+          {showAnular ? (
+            <div className="space-y-2">
+              <Textarea
+                rows={2}
+                placeholder="Motivo de anulación (obligatorio)"
+                value={motivoAnulacion}
+                onChange={(e) =>
+                  setMotivoAnulacion(e.target.value.slice(0, LIMITES.motivoAnulacion))
+                }
+                maxLength={LIMITES.motivoAnulacion}
+                className="bg-washi-50"
+              />
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  variant="danger"
+                  disabled={pending}
+                  onClick={confirmarAnularPedido}
+                  className="min-h-11 flex-1"
+                >
+                  Confirmar anulación
+                </Button>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={pending}
+                  className="min-h-11"
+                  onClick={() => {
+                    setShowAnular(false);
+                    setMotivoAnulacion("");
+                  }}
+                >
+                  Cancelar
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <div className="flex flex-wrap gap-2">
+              {(pedidoActivo.estado === "abierto" ||
+                (pedidoActivo.pedido_items ?? []).some(
+                  (i) => i.estado_cocina === "pendiente"
+                )) && (
+                <Button disabled={pending} onClick={enviarACocina} className="min-h-11 flex-1">
+                  Enviar a cocina
+                </Button>
+              )}
+              {puedeCobrar && (
+                <Link
+                  href={`/ventas/nueva/${pedidoActivo.id}`}
+                  className="inline-flex min-h-11 flex-1 items-center justify-center rounded-md bg-wasabi-500 px-4 py-2 text-sm font-medium text-white hover:opacity-90"
+                >
+                  Cobrar
+                </Link>
+              )}
+              <Button
+                variant="danger"
+                disabled={pending}
+                onClick={() => setShowAnular(true)}
+                className="min-h-11 w-full sm:w-auto"
               >
-                Cobrar
-              </Link>
-            )}
-            <Button
-              variant="danger"
-              disabled={pending}
-              onClick={deshacerPedido}
-              className="min-h-11 w-full sm:w-auto"
-            >
-              Anular
-            </Button>
-          </div>
+                Anular
+              </Button>
+            </div>
+          )}
         </div>
       ) : null}
     </>

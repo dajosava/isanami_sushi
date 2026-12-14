@@ -10,6 +10,9 @@ export const LIMITES = {
   proveedorNombre: 80,
   /** Concepto / descripción de factura o gasto */
   compraConcepto: 160,
+  /** Justificación al anular venta o cuenta */
+  motivoAnulacion: 280,
+  motivoAnulacionMin: 5,
   /** Suficiente para "99999999.99" en colones */
   precioMax: 99_999_999.99,
   /** Vista cocina / tickets: truncar visualmente */

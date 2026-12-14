@@ -6,15 +6,18 @@ import { clsx } from "clsx";
 import { Sidebar } from "@/components/layout/sidebar";
 import { Topbar } from "@/components/layout/topbar";
 import type { Rol } from "@/lib/auth/roles";
+import type { ModuloId } from "@/lib/auth/modulos";
 
 const STORAGE_KEY = "isanami-sidebar-collapsed";
 
 export function DashboardShell({
   rol,
+  modulos,
   nombreUsuario,
   children,
 }: {
   rol: Rol;
+  modulos: ModuloId[];
   nombreUsuario: string;
   children: React.ReactNode;
 }) {
@@ -73,6 +76,7 @@ export function DashboardShell({
       >
         <Sidebar
           rol={rol}
+          modulos={modulos}
           collapsed={collapsed}
           onToggle={toggleCollapsed}
           onNavigate={() => setMobileNavOpen(false)}

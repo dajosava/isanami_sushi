@@ -73,9 +73,14 @@ function origenPedido(comanda: Comanda): string {
 
 export function CocinaRealtimeBoard({ comandasIniciales }: { comandasIniciales: Comanda[] }) {
   const [comandas, setComandas] = useState<Comanda[]>(comandasIniciales);
-  const [pending, startTransition] = useTransition();
+  const [pendingId, setPendingId] = useState<string | null>(null);
+  const [, startTransition] = useTransition();
   const supabase = createClient();
   const { toast } = useToast();
+
+  useEffect(() => {
+    setComandas(comandasIniciales);
+  }, [comandasIniciales]);
 
   useEffect(() => {
     async function enriquecerComanda(id: string): Promise<Comanda | null> {
@@ -104,9 +109,12 @@ export function CocinaRealtimeBoard({ comandasIniciales }: { comandasIniciales: 
               setComandas((prev) => prev.filter((c) => c.id !== parcial.id));
               return;
             }
-            setComandas((prev) =>
-              prev.map((c) => (c.id === parcial.id ? { ...c, ...parcial } : c))
-            );
+            const enriquecida = await enriquecerComanda(parcial.id);
+            if (enriquecida && enriquecida.estado !== "lista" && enriquecida.estado !== "anulada") {
+              setComandas((prev) =>
+                prev.map((c) => (c.id === enriquecida.id ? enriquecida : c))
+              );
+            }
           }
         }
       )
@@ -118,9 +126,23 @@ export function CocinaRealtimeBoard({ comandasIniciales }: { comandasIniciales: 
   }, [supabase]);
 
   function marcarLista(comandaId: string) {
+    const previa = comandas.find((c) => c.id === comandaId);
+    // Sale de inmediato de la pantalla (sin esperar refresh ni realtime)
+    setComandas((prev) => prev.filter((c) => c.id !== comandaId));
+    setPendingId(comandaId);
+
     startTransition(async () => {
       const result = await marcarComandaLista(comandaId);
+      setPendingId(null);
       if (!result.ok) {
+        if (previa) {
+          setComandas((prev) =>
+            [...prev.filter((c) => c.id !== previa.id), previa].sort(
+              (a, b) =>
+                new Date(a.creada_en).getTime() - new Date(b.creada_en).getTime()
+            )
+          );
+        }
         toast(result.error, "peligro");
         return;
       }
@@ -202,9 +224,9 @@ export function CocinaRealtimeBoard({ comandasIniciales }: { comandasIniciales: 
               <Button
                 onClick={() => marcarLista(comanda.id)}
                 className="min-h-11 w-full"
-                disabled={pending}
+                disabled={pendingId === comanda.id}
               >
-                Marcar lista
+                {pendingId === comanda.id ? "Marcando…" : "Marcar lista"}
               </Button>
             </CardContent>
           </Card>

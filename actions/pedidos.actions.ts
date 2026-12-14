@@ -11,6 +11,7 @@ import { formatHoraCR } from "@/lib/utils";
 import { one } from "@/lib/relations";
 import type { ComandaTicketData, ComandaTicketItem } from "@/lib/cocina/comanda-ticket";
 import { liberarMesaForzada } from "@/lib/pedidos/sincronizar-mesas";
+import { LIMITES } from "@/lib/limites-campos";
 
 type ItemConMods = {
   productoId: string;
@@ -355,13 +356,28 @@ export async function liberarMesa(mesaId: string) {
 /**
  * Anula (deshace) el pedido activo de una mesa:
  * - pedido → anulado
+ * - guarda motivo de anulación
  * - comandas pendientes salen del KDS
  * - mesa → libre
  */
-export async function anularPedido(pedidoId: string) {
+export async function anularPedido(pedidoId: string, motivo: string) {
   const supabase = createClient();
   const { data: userData } = await supabase.auth.getUser();
   if (!userData.user) return { ok: false as const, error: "No autenticado" };
+
+  const motivoTrim = motivo.trim();
+  if (motivoTrim.length < LIMITES.motivoAnulacionMin) {
+    return {
+      ok: false as const,
+      error: `Indicá el motivo de anulación (mín. ${LIMITES.motivoAnulacionMin} caracteres)`,
+    };
+  }
+  if (motivoTrim.length > LIMITES.motivoAnulacion) {
+    return {
+      ok: false as const,
+      error: `El motivo no puede superar ${LIMITES.motivoAnulacion} caracteres`,
+    };
+  }
 
   const { data: pedido, error: errorPedido } = await supabase
     .from("pedidos")
@@ -383,6 +399,17 @@ export async function anularPedido(pedidoId: string) {
     .eq("id", pedidoId);
 
   if (error) return { ok: false as const, error: error.message };
+
+  const { error: errorMotivo } = await supabase.from("pedido_anulaciones").insert({
+    pedido_id: pedidoId,
+    motivo: motivoTrim,
+    anulado_por: userData.user.id,
+  });
+
+  // Si la migración 0050 aún no está aplicada, no bloquear la anulación
+  if (errorMotivo && !/pedido_anulaciones|does not exist|schema cache/i.test(errorMotivo.message)) {
+    return { ok: false as const, error: errorMotivo.message };
+  }
 
   // Sacar comandas del KDS
   await supabase
@@ -455,7 +482,7 @@ export async function eliminarItemPedido(pedidoItemId: string) {
       .eq("pedido_id", item.pedido_id);
 
     if (!restantes || restantes.length === 0) {
-      await anularPedido(item.pedido_id);
+      await anularPedido(item.pedido_id, "Pedido vacío: se eliminaron todos los ítems");
     } else {
       revalidatePath("/cocina");
       revalidateRutasPedido(pedido);
@@ -474,7 +501,7 @@ export async function eliminarItemPedido(pedidoItemId: string) {
   };
 
   if ((result.restantes ?? 0) === 0 && result.pedido_id) {
-    await anularPedido(result.pedido_id);
+    await anularPedido(result.pedido_id, "Pedido vacío: se eliminaron todos los ítems");
   } else if (result.pedido_id) {
     revalidatePath("/cocina");
     revalidateRutasPedido({

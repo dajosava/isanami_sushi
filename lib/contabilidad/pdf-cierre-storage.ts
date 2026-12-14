@@ -5,7 +5,6 @@ import {
   type CierreDiarioPdfTotales,
   type ConciliacionPagosPdf,
   type IvaDetallePdf,
-  type ServicioDetallePdf,
   type TurnoCajaPdf,
 } from "@/lib/contabilidad/cierre-diario-pdf";
 import { getRestauranteConfig } from "@/lib/restaurante/config";
@@ -21,23 +20,43 @@ export async function cargarTurnosCierrePdf(fechaYYYYMMDD: string): Promise<Turn
   const { data } = await supabase
     .from("turnos_caja")
     .select(
-      "abierto_en, cerrado_en, monto_apertura, monto_esperado, monto_contado, diferencia, estado, usuarios(nombre)"
+      "id, cajero_id, abierto_en, cerrado_en, monto_apertura, monto_esperado, monto_contado, diferencia, estado, usuarios(nombre)"
     )
     .eq("estado", "cerrado")
     .lte("abierto_en", endIso)
     .gte("cerrado_en", startIso)
     .order("abierto_en", { ascending: true });
 
-  return (data ?? []).map((t) => ({
-    cajero: one(t.usuarios)?.nombre ?? "Cajero",
-    abierto_en: t.abierto_en,
-    cerrado_en: t.cerrado_en,
-    monto_apertura: Number(t.monto_apertura ?? 0),
-    monto_esperado: t.monto_esperado != null ? Number(t.monto_esperado) : null,
-    monto_contado: t.monto_contado != null ? Number(t.monto_contado) : null,
-    diferencia: t.diferencia != null ? Number(t.diferencia) : null,
-    estado: t.estado,
-  }));
+  const turnos = data ?? [];
+  if (turnos.length === 0) return [];
+
+  const { cargarResumenCajaTurnos } = await import(
+    "@/lib/contabilidad/desglose-caja-turno"
+  );
+  const resumen = await cargarResumenCajaTurnos(
+    turnos.map((t) => ({
+      id: t.id,
+      cajero_id: t.cajero_id,
+      abierto_en: t.abierto_en,
+      cerrado_en: t.cerrado_en,
+    }))
+  );
+
+  return turnos.map((t) => {
+    const r = resumen[t.id];
+    return {
+      cajero: one(t.usuarios)?.nombre ?? "Cajero",
+      abierto_en: t.abierto_en,
+      cerrado_en: t.cerrado_en,
+      monto_apertura: Number(t.monto_apertura ?? 0),
+      ingresos_efectivo: r?.ingresosEfectivo ?? 0,
+      gastos_caja: r?.gastosCaja ?? 0,
+      monto_esperado: t.monto_esperado != null ? Number(t.monto_esperado) : null,
+      monto_contado: t.monto_contado != null ? Number(t.monto_contado) : null,
+      diferencia: t.diferencia != null ? Number(t.diferencia) : null,
+      estado: t.estado,
+    };
+  });
 }
 
 /**
@@ -112,47 +131,33 @@ export async function cargarConciliacionPagosPdf(
   };
 }
 
-/** Servicio 10% de mesa + subtotales del día (comprobantes cobrados). */
-export async function cargarServicioDetalleCierrePdf(fechaYYYYMMDD: string): Promise<{
+/** Totales de subtotal y servicio 10% del día (comprobantes cobrados). */
+export async function cargarServicioTotalesCierrePdf(fechaYYYYMMDD: string): Promise<{
   totalSubtotal: number;
   totalServicio: number;
-  detalle: ServicioDetallePdf[];
 }> {
   const supabase = createClient();
   const { startIso, endIso } = rangoDiaCR(fechaYYYYMMDD);
 
   const { data } = await supabase
     .from("facturas")
-    .select("numero_comprobante, subtotal, total_servicio, total_comprobante")
+    .select("subtotal, total_servicio")
     .eq("estado", "cobrada")
     .gte("fecha_emision", startIso)
-    .lte("fecha_emision", endIso)
-    .order("fecha_emision", { ascending: true });
+    .lte("fecha_emision", endIso);
 
   const round2 = (n: number) => Math.round(n * 100) / 100;
   let totalSubtotal = 0;
   let totalServicio = 0;
-  const detalle: ServicioDetallePdf[] = [];
 
   for (const f of data ?? []) {
-    const subtotal = Number(f.subtotal ?? 0);
-    const servicio = Number(f.total_servicio ?? 0);
-    totalSubtotal += subtotal;
-    totalServicio += servicio;
-    if (servicio > 0) {
-      detalle.push({
-        numero_comprobante: f.numero_comprobante,
-        subtotal: round2(subtotal),
-        servicio: round2(servicio),
-        total: round2(Number(f.total_comprobante ?? 0)),
-      });
-    }
+    totalSubtotal += Number(f.subtotal ?? 0);
+    totalServicio += Number(f.total_servicio ?? 0);
   }
 
   return {
     totalSubtotal: round2(totalSubtotal),
     totalServicio: round2(totalServicio),
-    detalle,
   };
 }
 
@@ -195,11 +200,11 @@ export async function construirYGuardarPdfCierre(input: {
   cierre: CierreDiarioPdfTotales;
 }): Promise<{ path: string; url: string | null }> {
   const config = await getRestauranteConfig();
-  const [turnos, ivaDetalle, conciliacion, servicioResumen] = await Promise.all([
+  const [turnos, ivaDetalle, conciliacion, servicioTotales] = await Promise.all([
     cargarTurnosCierrePdf(input.cierre.fecha),
     cargarIvaDetalleCierrePdf(input.cierre.fecha),
     cargarConciliacionPagosPdf(input.cierre.fecha, input.cierre.total_ventas),
-    cargarServicioDetalleCierrePdf(input.cierre.fecha),
+    cargarServicioTotalesCierrePdf(input.cierre.fecha),
   ]);
 
   // IVA del reporte = solo checkbox factura electrónica (no otros impuestos)
@@ -212,8 +217,8 @@ export async function construirYGuardarPdfCierre(input: {
     total_efectivo: conciliacion.efectivo,
     total_tarjeta: conciliacion.tarjeta,
     total_sinpe: conciliacion.sinpe,
-    total_subtotal: servicioResumen.totalSubtotal,
-    total_servicio: servicioResumen.totalServicio,
+    total_subtotal: servicioTotales.totalSubtotal,
+    total_servicio: servicioTotales.totalServicio,
   };
 
   const pdf = await generarPdfCierreDiario({
@@ -222,7 +227,6 @@ export async function construirYGuardarPdfCierre(input: {
     turnos,
     ivaDetalle,
     conciliacion,
-    servicioDetalle: servicioResumen.detalle,
   });
 
   const filename = `cierre-diario-${input.cierre.fecha}.pdf`;

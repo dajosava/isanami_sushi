@@ -390,7 +390,13 @@ export async function crearComprobanteParcial(input: {
 }
 
 export async function anularComprobante(facturaId: string, motivo: string) {
-  if (!motivo.trim()) return { ok: false as const, error: "El motivo es obligatorio" };
+  const motivoTrim = motivo.trim();
+  if (motivoTrim.length < 5) {
+    return { ok: false as const, error: "Indicá el motivo de anulación (mín. 5 caracteres)" };
+  }
+  if (motivoTrim.length > 280) {
+    return { ok: false as const, error: "El motivo no puede superar 280 caracteres" };
+  }
 
   const supabase = createClient();
   const { data: facturaPrev } = await supabase
@@ -401,7 +407,7 @@ export async function anularComprobante(facturaId: string, motivo: string) {
 
   const { error } = await supabase.rpc("anular_comprobante_venta", {
     p_factura_id: facturaId,
-    p_motivo: motivo.trim(),
+    p_motivo: motivoTrim,
   });
 
   if (error) return { ok: false as const, error: error.message };

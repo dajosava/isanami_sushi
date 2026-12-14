@@ -4,6 +4,7 @@ import { revalidatePath, revalidateTag } from "next/cache";
 import { z } from "zod";
 import { createClient, createServiceRoleClient } from "@/lib/supabase/server";
 import type { Rol } from "@/lib/auth/roles";
+import { modulosPorDefectoRol, normalizarModulos } from "@/lib/auth/modulos";
 import { MENU_CACHE_TAG } from "@/lib/pedidos/cargar-menu";
 import { CONFIG_CACHE_TAG } from "@/lib/restaurante/config";
 import { LIMITES } from "@/lib/limites-campos";
@@ -49,7 +50,14 @@ const crearUsuarioSchema = z.object({
   password: z.string().min(6),
   nombre: z.string().min(2),
   rol: z.enum(["admin", "gerente", "cajero", "mesero", "cocina", "contador"]),
+  modulos: z.array(z.string()).optional(),
 });
+
+function modulosValidos(raw: string[] | undefined, rol: Rol): string[] {
+  const n = normalizarModulos(raw ?? []);
+  if (n.length > 1 || (n.length === 1 && n[0] !== "acerca")) return n;
+  return modulosPorDefectoRol(rol);
+}
 
 export async function crearUsuario(input: unknown) {
   const auth = await requireAdmin();
@@ -70,13 +78,26 @@ export async function crearUsuario(input: unknown) {
     return { ok: false as const, error: error?.message ?? "No se pudo crear el usuario" };
   }
 
-  // El trigger crea la fila; forzar rol/nombre por si el cast fallo o defaulto a mesero
-  await admin.from("usuarios").upsert({
+  const modulos = modulosValidos(parsed.data.modulos, parsed.data.rol as Rol);
+
+  // El trigger crea la fila; forzar rol/nombre/módulos
+  const payload: Record<string, unknown> = {
     id: data.user.id,
     nombre: parsed.data.nombre,
     rol: parsed.data.rol as Rol,
     activo: true,
-  });
+    modulos_acceso: modulos,
+  };
+
+  let { error: upsertError } = await admin.from("usuarios").upsert(payload);
+  if (upsertError && /modulos_acceso/i.test(upsertError.message)) {
+    delete payload.modulos_acceso;
+    const retry = await admin.from("usuarios").upsert(payload);
+    upsertError = retry.error;
+  }
+  if (upsertError) {
+    return { ok: false as const, error: upsertError.message };
+  }
 
   revalidatePath("/admin/usuarios");
   return { ok: true as const, userId: data.user.id };
@@ -87,18 +108,32 @@ export async function actualizarUsuario(input: {
   nombre: string;
   rol: Rol;
   activo: boolean;
+  modulos?: string[];
 }) {
   const auth = await requireAdmin();
   if (!auth.ok) return { ok: false as const, error: auth.error };
 
-  const { error } = await auth.supabase
+  const modulos = modulosValidos(input.modulos, input.rol);
+  const updatePayload: Record<string, unknown> = {
+    nombre: input.nombre,
+    rol: input.rol,
+    activo: input.activo,
+    modulos_acceso: modulos,
+  };
+
+  let { error } = await auth.supabase
     .from("usuarios")
-    .update({
-      nombre: input.nombre,
-      rol: input.rol,
-      activo: input.activo,
-    })
+    .update(updatePayload)
     .eq("id", input.id);
+
+  if (error && /modulos_acceso/i.test(error.message)) {
+    delete updatePayload.modulos_acceso;
+    const retry = await auth.supabase
+      .from("usuarios")
+      .update(updatePayload)
+      .eq("id", input.id);
+    error = retry.error;
+  }
 
   if (error) return { ok: false as const, error: error.message };
 

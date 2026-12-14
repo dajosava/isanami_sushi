@@ -68,7 +68,7 @@ export function VentasResumen({ resumen }: { resumen: ResumenVentas }) {
     { label: "Órdenes", value: String(kpis.num_ordenes) },
     { label: "Ticket promedio", value: formatColon(kpis.ticket_promedio) },
     { label: "IVA cobrado", value: formatColon(kpis.impuesto_total) },
-  ];
+  ] as const;
 
   return (
     <div className="space-y-3">

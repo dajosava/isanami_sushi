@@ -56,14 +56,14 @@ export function FacturacionLista({ comprobantes }: { comprobantes: ComprobanteRo
 
       <div className="hidden max-h-[32rem] overflow-auto md:block">
         <table className="isanami-table w-full text-sm">
-          <thead className="sticky top-0 z-10 bg-washi text-left shadow-sm">
+          <thead className="sticky top-0 z-20 text-left shadow-sm">
             <tr>
-              <th className="px-4 py-2">No. comprobante</th>
-              <th className="px-4 py-2">Fecha</th>
-              <th className="px-4 py-2">Medio de pago</th>
-              <th className="px-4 py-2">Total</th>
-              <th className="px-4 py-2">Estado</th>
-              <th className="px-4 py-2">Acciones</th>
+              <th className="sticky top-0 z-20 bg-washi-dim px-4 py-2">No. comprobante</th>
+              <th className="sticky top-0 z-20 bg-washi-dim px-4 py-2">Fecha</th>
+              <th className="sticky top-0 z-20 bg-washi-dim px-4 py-2">Medio de pago</th>
+              <th className="sticky top-0 z-20 bg-washi-dim px-4 py-2">Total</th>
+              <th className="sticky top-0 z-20 bg-washi-dim px-4 py-2">Estado</th>
+              <th className="sticky top-0 z-20 bg-washi-dim px-4 py-2">Acciones</th>
             </tr>
           </thead>
           <tbody>

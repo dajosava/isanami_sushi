@@ -171,9 +171,15 @@ body {
 
 .isanami-panel-body .isanami-table thead,
 .isanami-surface .isanami-table thead {
-  background: rgba(201, 163, 92, 0.18);
+  /* Opaco: con sticky + scroll no se debe ver el texto de las filas debajo */
+  background: var(--washi-dim);
   color: var(--ink);
   border-bottom: 1px solid rgba(138, 116, 63, 0.35);
+}
+
+.isanami-panel-body .isanami-table thead th,
+.isanami-surface .isanami-table thead th {
+  background: var(--washi-dim);
 }
 
 .isanami-panel-body .isanami-table tbody,

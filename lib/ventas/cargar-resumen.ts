@@ -1,4 +1,5 @@
 import { createClient } from "@/lib/supabase/server";
+import { sumarIvaElectronicaPeriodo } from "@/lib/ventas/iva-electronica";
 
 export interface VentasKpis {
   ingresos_brutos: number;
@@ -77,7 +78,7 @@ export async function cargarResumenVentas(
   const supabase = createClient();
   const canal = null;
 
-  const [kpisRes, pagosRes, topRes, bajaRes] = await Promise.all([
+  const [kpisRes, pagosRes, topRes, bajaRes, ivaElectronica] = await Promise.all([
     supabase.rpc("analytics_kpis", { p_desde: desde, p_hasta: hasta, p_canal: canal }),
     supabase.rpc("analytics_pagos_metodo", { p_desde: desde, p_hasta: hasta, p_canal: canal }),
     supabase.rpc("analytics_top_productos", {
@@ -92,6 +93,7 @@ export async function cargarResumenVentas(
       p_limite: 5,
       p_canal: canal,
     }),
+    sumarIvaElectronicaPeriodo(desde, hasta),
   ]);
 
   const error =
@@ -110,8 +112,12 @@ export async function cargarResumenVentas(
     };
   }
 
+  const kpis = asKpis(kpisRes.data);
+  // Solo IVA de factura electrónica (checkbox al cobrar), no todo total_impuesto
+  kpis.impuesto_total = ivaElectronica;
+
   return {
-    kpis: asKpis(kpisRes.data),
+    kpis,
     pagosMetodo: asPagos(pagosRes.data),
     topProductos: asProductos(topRes.data),
     bajaRotacion: asProductos(bajaRes.data),

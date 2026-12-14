@@ -46,6 +46,36 @@ export default async function ComprobanteDetallePage({
 
   if (!factura) notFound();
 
+  let anulacion: {
+    motivo: string;
+    creado_en: string;
+    anulado_por: string | null;
+    usuarios?: { nombre: string } | { nombre: string }[] | null;
+  } | null = null;
+
+  if (factura.estado === "anulada") {
+    const conUsuario = await supabase
+      .from("factura_anulaciones")
+      .select("motivo, creado_en, anulado_por, usuarios:anulado_por(nombre)")
+      .eq("factura_id", params.facturaId)
+      .order("creado_en", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (!conUsuario.error && conUsuario.data) {
+      anulacion = conUsuario.data;
+    } else {
+      const basico = await supabase
+        .from("factura_anulaciones")
+        .select("motivo, creado_en, anulado_por")
+        .eq("factura_id", params.facturaId)
+        .order("creado_en", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (!basico.error && basico.data) anulacion = basico.data;
+    }
+  }
+
   const pedido = one(factura.pedidos);
   const tipoPedido = pedido?.tipo as TipoPedidoCuenta | undefined;
   const mesaNumero = one(pedido?.mesas)?.numero;
@@ -137,6 +167,32 @@ export default async function ComprobanteDetallePage({
                 {factura.estado}
               </p>
             </div>
+
+            {factura.estado === "anulada" ? (
+              <div className="mb-4 rounded-md border border-vermillion/40 bg-vermillion/10 px-3 py-2 text-sm text-sumi-900 print:border print:border-black print:bg-transparent">
+                <p className="font-semibold uppercase tracking-wide text-vermillion print:text-black">
+                  Comprobante anulado
+                </p>
+                {anulacion ? (
+                  <>
+                    <p className="mt-1">
+                      <span className="font-medium">Motivo: </span>
+                      {anulacion.motivo}
+                    </p>
+                    <p className="mt-1 text-xs text-sumi-700">
+                      {formatFechaHoraCR(anulacion.creado_en)}
+                      {one(anulacion.usuarios)?.nombre
+                        ? ` · ${one(anulacion.usuarios)?.nombre}`
+                        : ""}
+                    </p>
+                  </>
+                ) : (
+                  <p className="mt-1 text-xs text-sumi-700">
+                    Sin detalle de motivo registrado.
+                  </p>
+                )}
+              </div>
+            ) : null}
 
             <ul className="mb-4 space-y-2 text-sm print:mb-2 print:space-y-1">
               {(factura.factura_items ?? []).map((item, i) => (

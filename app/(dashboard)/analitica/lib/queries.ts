@@ -16,6 +16,7 @@ import type {
 } from "./types";
 import { kpisConComparacion } from "./types";
 import { canalRpc, periodoAnterior } from "./fechas";
+import { sumarIvaElectronicaPeriodo } from "@/lib/ventas/iva-electronica";
 
 function asKpis(raw: unknown): KpisResumen {
   const o = (raw ?? {}) as Record<string, unknown>;
@@ -152,18 +153,31 @@ export async function cargarDashboardAnalitica(
   const supabase = createClient();
   const canal = canalRpc(filtros.canal);
 
-  const { data, error } = await supabase.rpc("analytics_dashboard", {
-    p_desde: filtros.desde,
-    p_hasta: filtros.hasta,
-    p_canal: canal,
-  });
+  const [{ data, error }, ivaActual, ivaAnterior] = await Promise.all([
+    supabase.rpc("analytics_dashboard", {
+      p_desde: filtros.desde,
+      p_hasta: filtros.hasta,
+      p_canal: canal,
+    }),
+    sumarIvaElectronicaPeriodo(filtros.desde, filtros.hasta),
+    (async () => {
+      const prev = periodoAnterior(filtros.desde, filtros.hasta);
+      return sumarIvaElectronicaPeriodo(prev.desde, prev.hasta);
+    })(),
+  ]);
 
   if (error) {
     if (error.message.includes("analytics_dashboard") || error.code === "PGRST202") {
-      return cargarDashboardLegacy(supabase, filtros);
+      const legacy = await cargarDashboardLegacy(supabase, filtros);
+      legacy.kpis.actual.impuesto_total = ivaActual;
+      legacy.kpis.anterior.impuesto_total = ivaAnterior;
+      return legacy;
     }
     throw new Error(error.message);
   }
 
-  return mapDashboardPayload(filtros, (data ?? {}) as Record<string, unknown>);
+  const dash = mapDashboardPayload(filtros, (data ?? {}) as Record<string, unknown>);
+  dash.kpis.actual.impuesto_total = ivaActual;
+  dash.kpis.anterior.impuesto_total = ivaAnterior;
+  return dash;
 }

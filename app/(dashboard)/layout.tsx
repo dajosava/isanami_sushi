@@ -12,7 +12,11 @@ export default async function DashboardLayout({ children }: { children: React.Re
     <ToastProvider>
       <QueryProvider>
         <NavigationLoadingProvider>
-          <DashboardShell rol={usuario.rol as Rol} nombreUsuario={usuario.nombre}>
+          <DashboardShell
+            rol={usuario.rol as Rol}
+            modulos={usuario.modulos}
+            nombreUsuario={usuario.nombre}
+          >
             {children}
           </DashboardShell>
         </NavigationLoadingProvider>

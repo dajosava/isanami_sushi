@@ -22,6 +22,10 @@ import {
   Info,
 } from "lucide-react";
 import type { Rol } from "@/lib/auth/roles";
+import {
+  modulosPorDefectoRol,
+  type ModuloId,
+} from "@/lib/auth/modulos";
 import { SakuraBranch } from "@/components/ui/japanese-ornaments";
 import { useNavigationLoading } from "@/components/providers/navigation-progress";
 import { mensajeParaRuta } from "@/lib/navigation-loading-store";
@@ -31,32 +35,36 @@ interface NavItem {
   label: string;
   kanji: string;
   icon: React.ElementType;
+  modulo: ModuloId;
+  /** Fallback si el usuario aún no tiene módulos guardados. */
   roles: Rol[];
 }
 
 const NAV_ITEMS: NavItem[] = [
-  { href: "/pedidos", label: "Pedidos", kanji: "注文", icon: ClipboardList, roles: ["admin", "gerente", "cajero", "mesero"] },
-  { href: "/cocina", label: "Cocina", kanji: "厨房", icon: ChefHat, roles: ["admin", "gerente", "cocina"] },
-  { href: "/ventas", label: "Ventas", kanji: "売上", icon: Receipt, roles: ["admin", "gerente", "cajero"] },
-  { href: "/planilla", label: "Planilla", kanji: "出勤", icon: Clock, roles: ["admin", "gerente", "cajero", "mesero", "cocina", "contador"] },
-  { href: "/inventario/insumos", label: "Inventario", kanji: "在庫", icon: Package, roles: ["admin", "gerente"] },
-  { href: "/inventario/compras", label: "Compras y gastos", kanji: "仕入", icon: ShoppingCart, roles: ["admin", "gerente"] },
-  { href: "/contabilidad/cierres", label: "Contabilidad", kanji: "経理", icon: Landmark, roles: ["admin", "gerente", "contador", "cajero"] },
-  { href: "/analitica", label: "Analitica", kanji: "分析", icon: BarChart3, roles: ["admin", "gerente", "contador"] },
-  { href: "/admin/usuarios", label: "Usuarios", kanji: "利用者", icon: Users, roles: ["admin"] },
-  { href: "/admin/mesas", label: "Mesas", kanji: "卓", icon: LayoutGrid, roles: ["admin", "gerente"] },
-  { href: "/admin/menu", label: "Menu", kanji: "献立", icon: BookOpen, roles: ["admin"] },
-  { href: "/admin/configuracion", label: "Config", kanji: "設定", icon: Settings, roles: ["admin"] },
-  { href: "/acerca", label: "Acerca de", kanji: "情報", icon: Info, roles: ["admin", "gerente", "cajero", "mesero", "cocina", "contador"] },
+  { href: "/pedidos", label: "Pedidos", kanji: "注文", icon: ClipboardList, modulo: "pedidos", roles: ["admin", "gerente", "cajero", "mesero"] },
+  { href: "/cocina", label: "Cocina", kanji: "厨房", icon: ChefHat, modulo: "cocina", roles: ["admin", "gerente", "cocina"] },
+  { href: "/ventas", label: "Ventas", kanji: "売上", icon: Receipt, modulo: "ventas", roles: ["admin", "gerente", "cajero"] },
+  { href: "/planilla", label: "Planilla", kanji: "出勤", icon: Clock, modulo: "planilla", roles: ["admin", "gerente", "cajero", "mesero", "cocina", "contador"] },
+  { href: "/inventario/insumos", label: "Inventario", kanji: "在庫", icon: Package, modulo: "inventario", roles: ["admin", "gerente"] },
+  { href: "/inventario/compras", label: "Compras y gastos", kanji: "仕入", icon: ShoppingCart, modulo: "compras", roles: ["admin", "gerente"] },
+  { href: "/contabilidad/cierres", label: "Contabilidad", kanji: "経理", icon: Landmark, modulo: "contabilidad", roles: ["admin", "gerente", "contador", "cajero"] },
+  { href: "/analitica", label: "Analitica", kanji: "分析", icon: BarChart3, modulo: "analitica", roles: ["admin", "gerente", "contador"] },
+  { href: "/admin/usuarios", label: "Usuarios", kanji: "利用者", icon: Users, modulo: "usuarios", roles: ["admin"] },
+  { href: "/admin/mesas", label: "Mesas", kanji: "卓", icon: LayoutGrid, modulo: "mesas", roles: ["admin", "gerente"] },
+  { href: "/admin/menu", label: "Menu", kanji: "献立", icon: BookOpen, modulo: "menu", roles: ["admin"] },
+  { href: "/admin/configuracion", label: "Config", kanji: "設定", icon: Settings, modulo: "configuracion", roles: ["admin"] },
+  { href: "/acerca", label: "Acerca de", kanji: "情報", icon: Info, modulo: "acerca", roles: ["admin", "gerente", "cajero", "mesero", "cocina", "contador"] },
 ];
 
 export function Sidebar({
   rol,
+  modulos,
   collapsed,
   onToggle,
   onNavigate,
 }: {
   rol: Rol;
+  modulos?: ModuloId[];
   collapsed: boolean;
   onToggle: () => void;
   onNavigate?: () => void;
@@ -64,7 +72,9 @@ export function Sidebar({
   const pathname = usePathname();
   const router = useRouter();
   const { start } = useNavigationLoading();
-  const items = NAV_ITEMS.filter((item) => item.roles.includes(rol));
+  const permitidos =
+    modulos && modulos.length > 0 ? new Set(modulos) : new Set(modulosPorDefectoRol(rol));
+  const items = NAV_ITEMS.filter((item) => permitidos.has(item.modulo));
   const compact = collapsed;
 
   function handleNav(e: React.MouseEvent, href: string) {

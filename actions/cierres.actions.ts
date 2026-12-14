@@ -8,6 +8,18 @@ import {
   construirYGuardarPdfCierre,
   urlFirmadaPdfCierre,
 } from "@/lib/contabilidad/pdf-cierre-storage";
+import {
+  cargarDesgloseCajaTurno,
+  cargarResumenCajaTurnos,
+  type DesgloseCajaTurno,
+  type GastoCajaItem,
+} from "@/lib/contabilidad/desglose-caja-turno";
+
+export type { DesgloseCajaTurno, GastoCajaItem };
+
+function redondear2(n: number) {
+  return Math.round((n + Number.EPSILON) * 100) / 100;
+}
 
 export async function abrirTurnoCaja(montoApertura: number) {
   const supabase = createClient();
@@ -30,22 +42,40 @@ export async function abrirTurnoCaja(montoApertura: number) {
   return { ok: true as const, turnoId: data.id };
 }
 
+/** Apertura + efectivo cobrado − gastos pagados con dinero de la caja. */
+export async function obtenerDesgloseCajaTurno(turnoId: string) {
+  return cargarDesgloseCajaTurno(turnoId);
+}
+
+export async function obtenerResumenCajaTurnos(
+  turnos: { id: string; cajero_id: string; abierto_en: string; cerrado_en: string | null }[]
+) {
+  return cargarResumenCajaTurnos(turnos);
+}
+
 export async function cerrarTurnoCaja(input: { turnoId: string; montoContado: number }) {
   const supabase = createClient();
 
-  const { data: esperado, error: errorCalculo } = await supabase.rpc(
-    "calcular_monto_esperado_turno",
-    { p_turno_id: input.turnoId }
-  );
+  const desgloseRes = await cargarDesgloseCajaTurno(input.turnoId);
+  if (!desgloseRes.ok) return desgloseRes;
 
-  if (errorCalculo) return { ok: false as const, error: errorCalculo.message };
+  const esperado = desgloseRes.desglose.montoEsperado;
 
-  const diferencia = input.montoContado - (esperado ?? 0);
+  // Preferir RPC si existe (misma fórmula); si falla, usar el desglose calculado.
+  const { data: esperadoRpc } = await supabase.rpc("calcular_monto_esperado_turno", {
+    p_turno_id: input.turnoId,
+  });
+  const montoEsperado =
+    esperadoRpc != null && Number.isFinite(Number(esperadoRpc))
+      ? Number(esperadoRpc)
+      : esperado;
+
+  const diferencia = redondear2(input.montoContado - montoEsperado);
 
   const { error } = await supabase
     .from("turnos_caja")
     .update({
-      monto_esperado: esperado,
+      monto_esperado: montoEsperado,
       monto_contado: input.montoContado,
       diferencia,
       estado: "cerrado",
@@ -56,7 +86,14 @@ export async function cerrarTurnoCaja(input: { turnoId: string; montoContado: nu
   if (error) return { ok: false as const, error: error.message };
 
   revalidatePath("/contabilidad/cierres");
-  return { ok: true as const, diferencia };
+  return {
+    ok: true as const,
+    diferencia,
+    desglose: {
+      ...desgloseRes.desglose,
+      montoEsperado,
+    },
+  };
 }
 
 export async function generarCierreDiario(fecha?: string) {

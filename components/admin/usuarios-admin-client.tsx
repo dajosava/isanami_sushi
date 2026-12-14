@@ -12,15 +12,69 @@ import { useToast } from "@/components/ui/toast";
 import { LoadingOverlay } from "@/components/ui/page-loader";
 import { EditIconButton } from "@/components/ui/edit-icon-button";
 import type { Rol } from "@/lib/auth/roles";
+import {
+  MODULOS_APP,
+  modulosPorDefectoRol,
+  type ModuloId,
+} from "@/lib/auth/modulos";
 
 interface Usuario {
   id: string;
   nombre: string;
   rol: string;
   activo: boolean;
+  modulos: ModuloId[];
 }
 
 const ROLES = ["admin", "gerente", "mesero", "cocina", "cajero", "contador"] as const;
+
+function ModulosCheckboxes({
+  value,
+  onChange,
+  idPrefix,
+}: {
+  value: ModuloId[];
+  onChange: (next: ModuloId[]) => void;
+  idPrefix: string;
+}) {
+  function toggle(id: ModuloId) {
+    if (id === "acerca") return;
+    if (value.includes(id)) onChange(value.filter((m) => m !== id));
+    else onChange([...value, id]);
+  }
+
+  return (
+    <div className="space-y-2">
+      <p className="text-sm font-medium text-sumi-800">Acceso a módulos</p>
+      <p className="text-xs text-sumi-600">
+        Marcá qué secciones del app puede ver este empleado en el menú.
+      </p>
+      <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+        {MODULOS_APP.map((m) => {
+          const checked = value.includes(m.id);
+          const locked = m.id === "acerca";
+          return (
+            <label
+              key={m.id}
+              htmlFor={`${idPrefix}-${m.id}`}
+              className="flex cursor-pointer items-center gap-2 rounded-md border border-washi-200 bg-washi-50/50 px-2 py-1.5 text-sm text-sumi-800"
+            >
+              <input
+                id={`${idPrefix}-${m.id}`}
+                type="checkbox"
+                checked={checked}
+                disabled={locked}
+                onChange={() => toggle(m.id)}
+                className="h-4 w-4 accent-vermillion"
+              />
+              <span>{m.label}</span>
+            </label>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
 
 export function UsuariosAdminClient({
   usuarios,
@@ -34,6 +88,7 @@ export function UsuariosAdminClient({
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [rol, setRol] = useState<string>("mesero");
+  const [modulos, setModulos] = useState<ModuloId[]>(() => modulosPorDefectoRol("mesero"));
   const [pending, startTransition] = useTransition();
   const { toast } = useToast();
 
@@ -41,10 +96,27 @@ export function UsuariosAdminClient({
   const [editNombre, setEditNombre] = useState("");
   const [editRol, setEditRol] = useState<string>("mesero");
   const [editActivo, setEditActivo] = useState(true);
+  const [editModulos, setEditModulos] = useState<ModuloId[]>([]);
+
+  function onRolCrearChange(nuevo: string) {
+    setRol(nuevo);
+    setModulos(modulosPorDefectoRol(nuevo as Rol));
+  }
+
+  function onRolEditarChange(nuevo: string) {
+    setEditRol(nuevo);
+    setEditModulos(modulosPorDefectoRol(nuevo as Rol));
+  }
 
   function crear() {
     startTransition(async () => {
-      const result = await crearUsuario({ nombre, email, password, rol });
+      const result = await crearUsuario({
+        nombre,
+        email,
+        password,
+        rol,
+        modulos,
+      });
       if (!result.ok) {
         toast(result.error, "peligro");
         return;
@@ -53,6 +125,8 @@ export function UsuariosAdminClient({
       setNombre("");
       setEmail("");
       setPassword("");
+      setRol("mesero");
+      setModulos(modulosPorDefectoRol("mesero"));
       router.refresh();
     });
   }
@@ -62,6 +136,9 @@ export function UsuariosAdminClient({
     setEditNombre(u.nombre);
     setEditRol(u.rol);
     setEditActivo(u.activo);
+    setEditModulos(
+      u.modulos.length > 0 ? u.modulos : modulosPorDefectoRol(u.rol as Rol)
+    );
   }
 
   function cancelarEdicion() {
@@ -87,6 +164,7 @@ export function UsuariosAdminClient({
         nombre: nombreLimpio,
         rol: editRol as Rol,
         activo: editActivo,
+        modulos: editModulos,
       });
       if (!result.ok) {
         toast(result.error, "peligro");
@@ -116,6 +194,7 @@ export function UsuariosAdminClient({
         nombre: u.nombre,
         rol: u.rol as Rol,
         activo: nuevoEstado,
+        modulos: u.modulos,
       });
       if (!result.ok) {
         toast(result.error, "peligro");
@@ -131,7 +210,7 @@ export function UsuariosAdminClient({
     <>
       {pending ? <LoadingOverlay label="Guardando usuario..." /> : null}
       <div className="space-y-3">
-        <Card className="max-w-md">
+        <Card className="max-w-2xl">
           <CardHeader>
             <CardTitle>Nuevo usuario</CardTitle>
           </CardHeader>
@@ -153,7 +232,7 @@ export function UsuariosAdminClient({
               value={password}
               onChange={(e) => setPassword(e.target.value)}
             />
-            <Select value={rol} onChange={(e) => setRol(e.target.value)}>
+            <Select value={rol} onChange={(e) => onRolCrearChange(e.target.value)}>
               <option value="" disabled>
                 Selecciona un rol
               </option>
@@ -163,6 +242,11 @@ export function UsuariosAdminClient({
                 </option>
               ))}
             </Select>
+            <ModulosCheckboxes
+              idPrefix="nuevo"
+              value={modulos}
+              onChange={setModulos}
+            />
             <Button onClick={crear} disabled={pending || !nombre || !email || !password}>
               Crear usuario
             </Button>
@@ -172,6 +256,9 @@ export function UsuariosAdminClient({
         <Card className="overflow-x-auto">
           <CardHeader>
             <CardTitle>Usuarios del sistema</CardTitle>
+            <p className="text-sm font-normal text-sumi-600">
+              En edición también podés ajustar los módulos de acceso de cada empleado.
+            </p>
           </CardHeader>
           <CardContent className="overflow-x-auto p-0">
             <table className="isanami-table w-full text-sm">
@@ -179,6 +266,7 @@ export function UsuariosAdminClient({
                 <tr>
                   <th className="px-4 py-2">Nombre</th>
                   <th className="px-4 py-2">Rol</th>
+                  <th className="px-4 py-2">Módulos</th>
                   <th className="px-4 py-2">Estado</th>
                   <th className="px-4 py-2">Acciones</th>
                 </tr>
@@ -186,8 +274,12 @@ export function UsuariosAdminClient({
               <tbody>
                 {usuarios.map((u) => {
                   const editando = editId === u.id;
+                  const modsVista =
+                    u.modulos.length > 0
+                      ? u.modulos
+                      : modulosPorDefectoRol(u.rol as Rol);
                   return (
-                    <tr key={u.id} className="border-b border-washi-200">
+                    <tr key={u.id} className="border-b border-washi-200 align-top">
                       <td className="px-4 py-2">
                         {editando ? (
                           <Input
@@ -205,7 +297,7 @@ export function UsuariosAdminClient({
                         {editando ? (
                           <Select
                             value={editRol}
-                            onChange={(e) => setEditRol(e.target.value)}
+                            onChange={(e) => onRolEditarChange(e.target.value)}
                             className="min-w-[8rem]"
                           >
                             {ROLES.map((r) => (
@@ -216,6 +308,27 @@ export function UsuariosAdminClient({
                           </Select>
                         ) : (
                           <Badge tono="info">{u.rol}</Badge>
+                        )}
+                      </td>
+                      <td className="px-4 py-2">
+                        {editando ? (
+                          <div className="min-w-[16rem] max-w-md">
+                            <ModulosCheckboxes
+                              idPrefix={`edit-${u.id}`}
+                              value={editModulos}
+                              onChange={setEditModulos}
+                            />
+                          </div>
+                        ) : (
+                          <p className="max-w-xs text-xs text-sumi-700">
+                            {modsVista
+                              .filter((m) => m !== "acerca")
+                              .map(
+                                (id) =>
+                                  MODULOS_APP.find((m) => m.id === id)?.label ?? id
+                              )
+                              .join(" · ") || "—"}
+                          </p>
                         )}
                       </td>
                       <td className="px-4 py-2">

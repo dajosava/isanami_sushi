@@ -1,5 +1,6 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 
 /**
@@ -16,5 +17,6 @@ export async function marcarComandaLista(comandaId: string) {
 
   if (error) return { ok: false as const, error: error.message };
 
+  revalidatePath("/cocina");
   return { ok: true as const };
 }

@@ -1,12 +1,20 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useCallback, useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useToast } from "@/components/ui/toast";
-import { abrirTurnoCaja, cerrarTurnoCaja, generarCierreDiario } from "@/actions/cierres.actions";
+import {
+  abrirTurnoCaja,
+  cerrarTurnoCaja,
+  generarCierreDiario,
+  obtenerDesgloseCajaTurno,
+  type DesgloseCajaTurno,
+} from "@/actions/cierres.actions";
+import { labelCategoriaGasto } from "@/lib/compras/categorias";
+import { formatColon, formatFechaHoraCR } from "@/lib/utils";
 
 export function CajaControls({ turnoAbiertoId }: { turnoAbiertoId: string | null }) {
   const router = useRouter();
@@ -14,6 +22,27 @@ export function CajaControls({ turnoAbiertoId }: { turnoAbiertoId: string | null
   const [pending, startTransition] = useTransition();
   const [montoApertura, setMontoApertura] = useState("");
   const [montoContado, setMontoContado] = useState("");
+  const [desglose, setDesglose] = useState<DesgloseCajaTurno | null>(null);
+  const [cargandoDesglose, setCargandoDesglose] = useState(false);
+
+  const cargarDesglose = useCallback(async (turnoId: string) => {
+    setCargandoDesglose(true);
+    try {
+      const res = await obtenerDesgloseCajaTurno(turnoId);
+      if (res.ok) setDesglose(res.desglose);
+      else setDesglose(null);
+    } finally {
+      setCargandoDesglose(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!turnoAbiertoId) {
+      setDesglose(null);
+      return;
+    }
+    void cargarDesglose(turnoAbiertoId);
+  }, [turnoAbiertoId, cargarDesglose]);
 
   function abrir(e: React.FormEvent) {
     e.preventDefault();
@@ -51,8 +80,13 @@ export function CajaControls({ turnoAbiertoId }: { turnoAbiertoId: string | null
         toast(result.error, "peligro");
         return;
       }
-      toast(`Turno cerrado. Diferencia: ${result.diferencia}`, "exito");
+      const d = result.desglose;
+      toast(
+        `Turno cerrado. Debía haber ${formatColon(d.montoEsperado)}; diferencia ${formatColon(result.diferencia)}`,
+        "exito"
+      );
       setMontoContado("");
+      setDesglose(null);
       router.refresh();
     });
   }
@@ -97,20 +131,105 @@ export function CajaControls({ turnoAbiertoId }: { turnoAbiertoId: string | null
           </CardContent>
         </Card>
       ) : (
-        <Card>
-          <CardHeader>
+        <Card className="lg:col-span-2">
+          <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
             <CardTitle>Cerrar turno</CardTitle>
+            <Button
+              type="button"
+              variant="ghost"
+              className="h-8 text-xs"
+              disabled={cargandoDesglose || pending}
+              onClick={() => turnoAbiertoId && void cargarDesglose(turnoAbiertoId)}
+            >
+              Actualizar
+            </Button>
           </CardHeader>
-          <CardContent>
+          <CardContent className="space-y-4">
+            {desglose ? (
+              <div className="rounded-md border border-washi-200 bg-washi-50/60 px-3 py-3 text-sm text-sumi-800">
+                <p className="mb-2 text-xs text-sumi-600">
+                  Cuánto debería quedar en caja = apertura + ventas en efectivo − gastos de caja
+                </p>
+                <div className="space-y-1 tabular-nums">
+                  <div className="flex justify-between gap-3">
+                    <span>Apertura</span>
+                    <span>{formatColon(desglose.montoApertura)}</span>
+                  </div>
+                  <div className="flex justify-between gap-3">
+                    <span>+ Ventas en efectivo</span>
+                    <span>{formatColon(desglose.ingresosEfectivo)}</span>
+                  </div>
+                  <div className="flex justify-between gap-3 text-vermillion">
+                    <span>− Gastos con dinero de caja</span>
+                    <span>{formatColon(desglose.gastosCaja)}</span>
+                  </div>
+                  <div className="mt-1 flex justify-between gap-3 border-t border-washi-200 pt-1 font-medium">
+                    <span>Debería quedar</span>
+                    <span>{formatColon(desglose.montoEsperado)}</span>
+                  </div>
+                </div>
+
+                {desglose.gastos.length > 0 ? (
+                  <div className="mt-3 border-t border-washi-200 pt-2">
+                    <p className="mb-1 text-xs font-medium text-sumi-800">
+                      Gastos pagados desde caja ({desglose.gastos.length})
+                    </p>
+                    <ul className="max-h-40 space-y-1.5 overflow-y-auto text-xs text-sumi-700">
+                      {desglose.gastos.map((g) => (
+                        <li key={g.id} className="flex justify-between gap-2">
+                          <span className="min-w-0">
+                            <span className="font-medium text-sumi-800">
+                              {g.proveedor ?? "Gasto"}
+                            </span>
+                            {g.concepto ? ` · ${g.concepto}` : ""}
+                            {g.categoria ? (
+                              <span className="block text-[11px] text-sumi-600">
+                                {labelCategoriaGasto(g.categoria)}
+                                {g.numeroFactura ? ` · Fac. ${g.numeroFactura}` : ""}
+                                {" · "}
+                                {formatFechaHoraCR(g.fecha)}
+                              </span>
+                            ) : null}
+                          </span>
+                          <span className="shrink-0 tabular-nums font-medium">
+                            {formatColon(g.total)}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : (
+                  <p className="mt-3 border-t border-washi-200 pt-2 text-xs text-sumi-600">
+                    No hay gastos marcados como pagados con dinero de la caja en este turno.
+                  </p>
+                )}
+              </div>
+            ) : (
+              <p className="text-sm text-sumi-600">
+                {cargandoDesglose
+                  ? "Calculando efectivo esperado…"
+                  : "No se pudo cargar el desglose de caja."}
+              </p>
+            )}
+
             <form onSubmit={cerrar} className="space-y-3">
-              <Input
-                type="number"
-                min={0}
-                step="1"
-                value={montoContado}
-                onChange={(e) => setMontoContado(e.target.value)}
-                placeholder="Monto contado en ₡"
-              />
+              <div className="space-y-1">
+                <label className="block text-sm font-medium text-sumi-800">
+                  Monto contado en caja
+                </label>
+                <Input
+                  type="number"
+                  min={0}
+                  step="1"
+                  value={montoContado}
+                  onChange={(e) => setMontoContado(e.target.value)}
+                  placeholder={
+                    desglose
+                      ? `Esperado ${formatColon(desglose.montoEsperado)}`
+                      : "Monto contado en ₡"
+                  }
+                />
+              </div>
               <Button type="submit" disabled={pending}>
                 Cerrar caja
               </Button>

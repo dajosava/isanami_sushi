@@ -5,7 +5,13 @@ import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
 import { obtenerPdfCierreDiario } from "@/actions/cierres.actions";
 
-export function ImprimirCierreButton({ cierreId }: { cierreId: string }) {
+export function ImprimirCierreButton({
+  cierreId,
+  compact = false,
+}: {
+  cierreId: string;
+  compact?: boolean;
+}) {
   const { toast } = useToast();
   const [pending, startTransition] = useTransition();
 
@@ -21,8 +27,14 @@ export function ImprimirCierreButton({ cierreId }: { cierreId: string }) {
   }
 
   return (
-    <Button type="button" variant="secondary" className="mt-3 w-full" disabled={pending} onClick={imprimir}>
-      {pending ? "Preparando…" : "Imprimir / PDF"}
+    <Button
+      type="button"
+      variant="secondary"
+      className={compact ? "h-8 px-2.5 text-xs" : "mt-3 w-full"}
+      disabled={pending}
+      onClick={imprimir}
+    >
+      {pending ? "…" : compact ? "PDF" : "Imprimir / PDF"}
     </Button>
   );
 }

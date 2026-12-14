@@ -16,18 +16,13 @@ export type CierreDiarioPdfTotales = {
   total_servicio?: number;
 };
 
-export type ServicioDetallePdf = {
-  numero_comprobante: string;
-  subtotal: number;
-  servicio: number;
-  total: number;
-};
-
 export type TurnoCajaPdf = {
   cajero: string;
   abierto_en: string;
   cerrado_en: string | null;
   monto_apertura: number;
+  ingresos_efectivo?: number | null;
+  gastos_caja?: number | null;
   monto_esperado: number | null;
   monto_contado: number | null;
   diferencia: number | null;
@@ -104,7 +99,6 @@ export async function generarPdfCierreDiario(input: {
   turnos: TurnoCajaPdf[];
   ivaDetalle?: IvaDetallePdf[];
   conciliacion?: ConciliacionPagosPdf;
-  servicioDetalle?: ServicioDetallePdf[];
 }): Promise<Buffer> {
   const doc = await PDFDocument.create();
   const font = await doc.embedFont(StandardFonts.Helvetica);
@@ -176,7 +170,6 @@ export async function generarPdfCierreDiario(input: {
 
   const totalSubtotal = input.cierre.total_subtotal ?? 0;
   const totalServicio = input.cierre.total_servicio ?? 0;
-  const servicioLines = input.servicioDetalle ?? [];
 
   drawLines("Resumen de ventas del dia", 13, { bold: true });
   y -= 4;
@@ -192,32 +185,6 @@ export async function generarPdfCierreDiario(input: {
   }
   drawPair("Comprobantes cobrados", String(input.cierre.total_facturado));
   drawPair("Comprobantes anulados", String(input.cierre.total_anulado));
-  y -= 6;
-
-  drawLines("Servicio 10% (pedidos en mesa)", 13, { bold: true });
-  y -= 2;
-  drawLines(
-    "El 10% de servicio aplica a pedidos de salon/mesa y ya esta incluido en las ventas totales. Para llevar y delivery no llevan servicio.",
-    9,
-    { color: rgb(0.35, 0.35, 0.35) }
-  );
-  y -= 4;
-  drawPair("Total servicio del dia", colon(totalServicio));
-  drawPair("Comprobantes con servicio", String(servicioLines.length));
-  y -= 4;
-
-  if (servicioLines.length === 0) {
-    drawLines("Ningun comprobante cobrado del dia registro servicio de mesa.", 11);
-  } else {
-    for (const line of servicioLines) {
-      ensureSpace(56);
-      drawLines(line.numero_comprobante, 11, { bold: true });
-      drawPair("Subtotal", colon(line.subtotal));
-      drawPair("Servicio 10%", colon(line.servicio));
-      drawPair("Total comprobante", colon(line.total));
-      y -= 4;
-    }
-  }
   y -= 6;
 
   if (conc && conc.comprobantesMixto.length > 0) {
@@ -267,13 +234,15 @@ export async function generarPdfCierreDiario(input: {
     drawLines("No hay turnos de caja para este dia.", 11);
   } else {
     for (const [i, t] of input.turnos.entries()) {
-      ensureSpace(130);
+      ensureSpace(170);
       drawLines(`Turno ${i + 1} - ${t.cajero}`, 12, { bold: true });
       drawPair("Estado", t.estado);
       drawPair("Apertura", formatFechaHoraCR(t.abierto_en));
       drawPair("Cierre", t.cerrado_en ? formatFechaHoraCR(t.cerrado_en) : "-");
       drawPair("Monto apertura", colon(t.monto_apertura));
-      drawPair("Esperado", colon(t.monto_esperado));
+      drawPair("+ Ventas efectivo", colon(t.ingresos_efectivo));
+      drawPair("- Gastos de caja", colon(t.gastos_caja));
+      drawPair("Deberia quedar (esperado)", colon(t.monto_esperado));
       drawPair("Contado", colon(t.monto_contado));
       drawPair("Diferencia", colon(t.diferencia));
       y -= 8;
