@@ -19,6 +19,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Clock,
+  Wallet,
   Info,
 } from "lucide-react";
 import type { Rol } from "@/lib/auth/roles";
@@ -44,7 +45,8 @@ const NAV_ITEMS: NavItem[] = [
   { href: "/pedidos", label: "Pedidos", kanji: "注文", icon: ClipboardList, modulo: "pedidos", roles: ["admin", "gerente", "cajero", "mesero"] },
   { href: "/cocina", label: "Cocina", kanji: "厨房", icon: ChefHat, modulo: "cocina", roles: ["admin", "gerente", "cocina"] },
   { href: "/ventas", label: "Ventas", kanji: "売上", icon: Receipt, modulo: "ventas", roles: ["admin", "gerente", "cajero"] },
-  { href: "/planilla", label: "Planilla", kanji: "出勤", icon: Clock, modulo: "planilla", roles: ["admin", "gerente", "cajero", "mesero", "cocina", "contador"] },
+  { href: "/asistencia", label: "Asistencia", kanji: "出勤", icon: Clock, modulo: "asistencia", roles: ["admin", "gerente", "cajero", "mesero", "cocina", "contador"] },
+  { href: "/planilla", label: "Planilla", kanji: "給与", icon: Wallet, modulo: "planilla", roles: ["admin", "gerente", "contador"] },
   { href: "/inventario/insumos", label: "Inventario", kanji: "在庫", icon: Package, modulo: "inventario", roles: ["admin", "gerente"] },
   { href: "/inventario/compras", label: "Compras y gastos", kanji: "仕入", icon: ShoppingCart, modulo: "compras", roles: ["admin", "gerente"] },
   { href: "/contabilidad/cierres", label: "Contabilidad", kanji: "経理", icon: Landmark, modulo: "contabilidad", roles: ["admin", "gerente", "contador", "cajero"] },

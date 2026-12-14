@@ -52,6 +52,12 @@ function ModulosCheckboxes({
 
   const visibles = MODULOS_APP.filter((m) => m.id !== "acerca");
 
+  function toggleSafe(id: ModuloId) {
+    // Asistencia siempre queda activa para todo el personal
+    if (id === "asistencia") return;
+    toggle(id);
+  }
+
   return (
     <div className={compact ? "space-y-1" : "space-y-1.5"}>
       {!compact ? (
@@ -59,7 +65,8 @@ function ModulosCheckboxes({
       ) : null}
       <div className="grid grid-cols-2 gap-x-2 gap-y-0.5 sm:grid-cols-3">
         {visibles.map((m) => {
-          const checked = value.includes(m.id);
+          const locked = m.id === "asistencia";
+          const checked = value.includes(m.id) || locked;
           return (
             <label
               key={m.id}
@@ -70,7 +77,8 @@ function ModulosCheckboxes({
                 id={`${idPrefix}-${m.id}`}
                 type="checkbox"
                 checked={checked}
-                onChange={() => toggle(m.id)}
+                disabled={locked}
+                onChange={() => toggleSafe(m.id)}
                 className="h-3.5 w-3.5 shrink-0 accent-vermillion"
               />
               <span className="truncate">{m.label}</span>

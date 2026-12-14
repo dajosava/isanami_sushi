@@ -11,9 +11,11 @@ import {
   cerrarTurnoCaja,
   generarCierreDiario,
   obtenerDesgloseCajaTurno,
+  registrarRetiroCaja,
   type DesgloseCajaTurno,
 } from "@/actions/cierres.actions";
 import { labelCategoriaGasto } from "@/lib/compras/categorias";
+import { LIMITES } from "@/lib/limites-campos";
 import { formatColon, formatFechaHoraCR } from "@/lib/utils";
 
 export function CajaControls({ turnoAbiertoId }: { turnoAbiertoId: string | null }) {
@@ -22,6 +24,8 @@ export function CajaControls({ turnoAbiertoId }: { turnoAbiertoId: string | null
   const [pending, startTransition] = useTransition();
   const [montoApertura, setMontoApertura] = useState("");
   const [montoContado, setMontoContado] = useState("");
+  const [montoRetiro, setMontoRetiro] = useState("");
+  const [motivoRetiro, setMotivoRetiro] = useState("");
   const [desglose, setDesglose] = useState<DesgloseCajaTurno | null>(null);
   const [cargandoDesglose, setCargandoDesglose] = useState(false);
 
@@ -91,6 +95,35 @@ export function CajaControls({ turnoAbiertoId }: { turnoAbiertoId: string | null
     });
   }
 
+  function retirar(e: React.FormEvent) {
+    e.preventDefault();
+    if (!turnoAbiertoId) {
+      toast("Abrí un turno de caja para registrar retiros", "peligro");
+      return;
+    }
+    const monto = Number(montoRetiro);
+    if (!Number.isFinite(monto) || monto <= 0 || montoRetiro.trim() === "") {
+      toast("Indica el monto a retirar", "peligro");
+      return;
+    }
+    startTransition(async () => {
+      const result = await registrarRetiroCaja({
+        turnoId: turnoAbiertoId,
+        monto,
+        motivo: motivoRetiro,
+      });
+      if (!result.ok) {
+        toast(result.error, "peligro");
+        return;
+      }
+      toast(`Retiro de ${formatColon(monto)} registrado`, "exito");
+      setMontoRetiro("");
+      setMotivoRetiro("");
+      await cargarDesglose(turnoAbiertoId);
+      router.refresh();
+    });
+  }
+
   function cierreDiario() {
     if (turnoAbiertoId) {
       toast("Primero cerrá la caja (turno) y después generá el cierre diario.", "peligro");
@@ -131,7 +164,7 @@ export function CajaControls({ turnoAbiertoId }: { turnoAbiertoId: string | null
           </CardContent>
         </Card>
       ) : (
-        <Card className="lg:col-span-2">
+        <Card>
           <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
             <CardTitle>Cerrar turno</CardTitle>
             <Button
@@ -148,7 +181,7 @@ export function CajaControls({ turnoAbiertoId }: { turnoAbiertoId: string | null
             {desglose ? (
               <div className="rounded-md border border-washi-200 bg-washi-50/60 px-3 py-3 text-sm text-sumi-800">
                 <p className="mb-2 text-xs text-sumi-600">
-                  Cuánto debería quedar en caja = apertura + ventas en efectivo − gastos de caja
+                  Debería quedar = apertura + efectivo − gastos de caja − retiros
                 </p>
                 <div className="space-y-1 tabular-nums">
                   <div className="flex justify-between gap-3">
@@ -163,6 +196,10 @@ export function CajaControls({ turnoAbiertoId }: { turnoAbiertoId: string | null
                     <span>− Gastos con dinero de caja</span>
                     <span>{formatColon(desglose.gastosCaja)}</span>
                   </div>
+                  <div className="flex justify-between gap-3 text-vermillion">
+                    <span>− Retiros de efectivo</span>
+                    <span>{formatColon(desglose.retirosCaja)}</span>
+                  </div>
                   <div className="mt-1 flex justify-between gap-3 border-t border-washi-200 pt-1 font-medium">
                     <span>Debería quedar</span>
                     <span>{formatColon(desglose.montoEsperado)}</span>
@@ -174,7 +211,7 @@ export function CajaControls({ turnoAbiertoId }: { turnoAbiertoId: string | null
                     <p className="mb-1 text-xs font-medium text-sumi-800">
                       Gastos pagados desde caja ({desglose.gastos.length})
                     </p>
-                    <ul className="max-h-40 space-y-1.5 overflow-y-auto text-xs text-sumi-700">
+                    <ul className="max-h-28 space-y-1.5 overflow-y-auto text-xs text-sumi-700">
                       {desglose.gastos.map((g) => (
                         <li key={g.id} className="flex justify-between gap-2">
                           <span className="min-w-0">
@@ -198,11 +235,32 @@ export function CajaControls({ turnoAbiertoId }: { turnoAbiertoId: string | null
                       ))}
                     </ul>
                   </div>
-                ) : (
-                  <p className="mt-3 border-t border-washi-200 pt-2 text-xs text-sumi-600">
-                    No hay gastos marcados como pagados con dinero de la caja en este turno.
-                  </p>
-                )}
+                ) : null}
+
+                {desglose.retiros.length > 0 ? (
+                  <div className="mt-3 border-t border-washi-200 pt-2">
+                    <p className="mb-1 text-xs font-medium text-sumi-800">
+                      Retiros de este turno ({desglose.retiros.length})
+                    </p>
+                    <ul className="max-h-28 space-y-1.5 overflow-y-auto text-xs text-sumi-700">
+                      {desglose.retiros.map((r) => (
+                        <li key={r.id} className="flex justify-between gap-2">
+                          <span className="min-w-0">
+                            <span className="font-medium text-sumi-800">
+                              {r.motivo?.trim() || "Retiro de caja"}
+                            </span>
+                            <span className="block text-[11px] text-sumi-600">
+                              {formatFechaHoraCR(r.fecha)}
+                            </span>
+                          </span>
+                          <span className="shrink-0 tabular-nums font-medium text-vermillion">
+                            {formatColon(r.monto)}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : null}
               </div>
             ) : (
               <p className="text-sm text-sumi-600">
@@ -237,6 +295,48 @@ export function CajaControls({ turnoAbiertoId }: { turnoAbiertoId: string | null
           </CardContent>
         </Card>
       )}
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Retiro de efectivo de caja</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          {turnoAbiertoId ? (
+            <form onSubmit={retirar} className="space-y-3">
+              <Input
+                type="number"
+                min={1}
+                step="1"
+                value={montoRetiro}
+                onChange={(e) => setMontoRetiro(e.target.value)}
+                placeholder="Monto a retirar en ₡"
+                disabled={pending}
+              />
+              <Input
+                type="text"
+                maxLength={LIMITES.motivoRetiro}
+                value={motivoRetiro}
+                onChange={(e) => setMotivoRetiro(e.target.value)}
+                placeholder="Motivo (opcional)"
+                disabled={pending}
+              />
+              <Button type="submit" disabled={pending}>
+                Registrar retiro
+              </Button>
+            </form>
+          ) : (
+            <p className="text-xs text-sumi-600">Abrí un turno para poder retirar efectivo.</p>
+          )}
+          {desglose && desglose.retirosCaja > 0 ? (
+            <p className="text-xs tabular-nums text-sumi-700">
+              Retiros del turno:{" "}
+              <span className="font-medium text-vermillion">
+                {formatColon(desglose.retirosCaja)}
+              </span>
+            </p>
+          ) : null}
+        </CardContent>
+      </Card>
 
       <Card>
         <CardHeader>

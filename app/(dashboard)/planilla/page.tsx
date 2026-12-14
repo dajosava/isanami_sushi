@@ -108,7 +108,7 @@ export default async function PlanillaPage({
   const listarTodosActivos = puedeGestionarTodos || puedeExportarPlanilla;
   const fechaHoy = hoyCR();
 
-  const [colaboradoresBase, { data: registros, error: errorRegistros }, { data: miHoyRow }] =
+  const [colaboradoresBase, { data: registros, error: errorRegistros }] =
     await Promise.all([
       cargarColaboradores(supabase, usuario.id, listarTodosActivos),
       supabase
@@ -118,12 +118,6 @@ export default async function PlanillaPage({
         .lte("fecha", fechaHasta)
         .order("fecha", { ascending: false })
         .order("hora_entrada", { ascending: true }),
-      supabase
-        .from("planilla_registros")
-        .select("id, usuario_id, fecha, hora_entrada, hora_salida, notas")
-        .eq("usuario_id", usuario.id)
-        .eq("fecha", fechaHoy)
-        .maybeSingle(),
     ]);
 
   if (errorRegistros) {
@@ -163,8 +157,8 @@ export default async function PlanillaPage({
     <div>
       <SectionTitle kanji="出勤" title="Planilla" className="mb-6" />
       <p className="mb-6 max-w-2xl text-sm text-washi/75">
-        Asistencia ligada a las cuentas del sistema. Cada colaborador marca su entrada y salida;
-        administración puede registrar o editar a cualquier persona.
+        Gestión de registros, tarifas y cálculo de pago. El marcado diario de entrada/salida está
+        en el módulo Asistencia.
       </p>
       <PlanillaClient
         usuarioActualId={usuario.id}
@@ -180,19 +174,6 @@ export default async function PlanillaPage({
           horaSalida: r.hora_salida,
           notas: r.notas,
         }))}
-        miRegistroHoy={
-          miHoyRow
-            ? {
-                id: miHoyRow.id,
-                usuarioId: miHoyRow.usuario_id,
-                nombre: usuario.nombre,
-                fecha: miHoyRow.fecha,
-                horaEntrada: miHoyRow.hora_entrada,
-                horaSalida: miHoyRow.hora_salida,
-                notas: miHoyRow.notas,
-              }
-            : null
-        }
         fechaDesde={fechaDesde}
         fechaHasta={fechaHasta}
         fechaHoy={fechaHoy}

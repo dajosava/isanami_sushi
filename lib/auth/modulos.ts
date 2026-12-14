@@ -5,6 +5,7 @@ export const MODULOS_APP = [
   { id: "pedidos", label: "Pedidos", href: "/pedidos" },
   { id: "cocina", label: "Cocina", href: "/cocina" },
   { id: "ventas", label: "Ventas", href: "/ventas" },
+  { id: "asistencia", label: "Asistencia", href: "/asistencia" },
   { id: "planilla", label: "Planilla", href: "/planilla" },
   { id: "inventario", label: "Inventario", href: "/inventario/insumos" },
   { id: "compras", label: "Compras y gastos", href: "/inventario/compras" },
@@ -32,7 +33,8 @@ export function normalizarModulos(raw: unknown): ModuloId[] {
     const s = String(x);
     if (esModuloId(s) && !out.includes(s)) out.push(s);
   }
-  // Acerca siempre disponible
+  // Siempre disponibles para todo el personal
+  if (!out.includes("asistencia")) out.push("asistencia");
   if (!out.includes("acerca")) out.push("acerca");
   return out;
 }
@@ -47,6 +49,7 @@ export function modulosPorDefectoRol(rol: Rol): ModuloId[] {
         "pedidos",
         "cocina",
         "ventas",
+        "asistencia",
         "planilla",
         "inventario",
         "compras",
@@ -56,15 +59,15 @@ export function modulosPorDefectoRol(rol: Rol): ModuloId[] {
         "acerca",
       ];
     case "cajero":
-      return ["pedidos", "ventas", "planilla", "contabilidad", "acerca"];
+      return ["pedidos", "ventas", "asistencia", "contabilidad", "acerca"];
     case "mesero":
-      return ["pedidos", "planilla", "acerca"];
+      return ["pedidos", "asistencia", "acerca"];
     case "cocina":
-      return ["cocina", "planilla", "acerca"];
+      return ["cocina", "asistencia", "acerca"];
     case "contador":
-      return ["contabilidad", "analitica", "planilla", "acerca"];
+      return ["asistencia", "contabilidad", "analitica", "planilla", "acerca"];
     default:
-      return ["acerca"];
+      return ["asistencia", "acerca"];
   }
 }
 

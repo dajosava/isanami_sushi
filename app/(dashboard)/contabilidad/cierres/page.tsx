@@ -50,7 +50,7 @@ export default async function CierresPage() {
         <CardHeader>
           <CardTitle>Turnos de caja</CardTitle>
           <p className="text-sm font-normal text-sumi-600">
-            Esperado = apertura + efectivo cobrado − gastos pagados desde caja
+            Esperado = apertura + efectivo cobrado − gastos de caja − retiros
           </p>
         </CardHeader>
         <CardContent className="overflow-x-auto p-0">
@@ -62,6 +62,7 @@ export default async function CierresPage() {
                 <th className="px-4 py-2">Apertura</th>
                 <th className="px-4 py-2">Efectivo</th>
                 <th className="px-4 py-2">Gastos caja</th>
+                <th className="px-4 py-2">Retiros</th>
                 <th className="px-4 py-2">Esperado</th>
                 <th className="px-4 py-2">Contado</th>
                 <th className="px-4 py-2">Diferencia</th>
@@ -74,7 +75,9 @@ export default async function CierresPage() {
                 const apertura = Number(t.monto_apertura ?? 0);
                 const ingresos = resumen?.ingresosEfectivo ?? 0;
                 const gastos = resumen?.gastosCaja ?? 0;
-                const esperadoCalculado = Math.round((apertura + ingresos - gastos) * 100) / 100;
+                const retiros = resumen?.retirosCaja ?? 0;
+                const esperadoCalculado =
+                  Math.round((apertura + ingresos - gastos - retiros) * 100) / 100;
                 const esperado =
                   t.monto_esperado != null ? Number(t.monto_esperado) : esperadoCalculado;
 
@@ -94,6 +97,13 @@ export default async function CierresPage() {
                     <td className="px-4 py-2 tabular-nums">
                       {gastos > 0 ? (
                         <span className="text-vermillion">{formatColon(gastos)}</span>
+                      ) : (
+                        formatColon(0)
+                      )}
+                    </td>
+                    <td className="px-4 py-2 tabular-nums">
+                      {retiros > 0 ? (
+                        <span className="text-vermillion">{formatColon(retiros)}</span>
                       ) : (
                         formatColon(0)
                       )}

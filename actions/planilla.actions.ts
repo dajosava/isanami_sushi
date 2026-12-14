@@ -153,6 +153,7 @@ export async function marcarMiPlanilla(input: unknown) {
     if (error) return { ok: false as const, error: error.message };
   }
 
+  revalidatePath("/asistencia");
   revalidatePath("/planilla");
   return { ok: true as const, hora };
 }

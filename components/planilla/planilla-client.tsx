@@ -19,7 +19,6 @@ import { calcularResumenPago } from "@/lib/planilla/resumen";
 import {
   actualizarTarifaHora,
   eliminarPlanillaRegistro,
-  marcarMiPlanilla,
   upsertPlanillaRegistro,
 } from "@/actions/planilla.actions";
 
@@ -51,7 +50,6 @@ export function PlanillaClient({
   puedeExportarPlanilla,
   colaboradores,
   registros,
-  miRegistroHoy,
   fechaDesde,
   fechaHasta,
   fechaHoy,
@@ -61,7 +59,6 @@ export function PlanillaClient({
   puedeExportarPlanilla: boolean;
   colaboradores: ColaboradorPlanilla[];
   registros: RegistroPlanilla[];
-  miRegistroHoy: RegistroPlanilla | null;
   fechaDesde: string;
   fechaHasta: string;
   fechaHoy: string;
@@ -69,8 +66,6 @@ export function PlanillaClient({
   const router = useRouter();
   const { toast } = useToast();
   const [pending, startTransition] = useTransition();
-
-  const miHoy = miRegistroHoy;
 
   const [usuarioId, setUsuarioId] = useState(
     puedeGestionarTodos ? (colaboradores[0]?.id ?? usuarioActualId) : usuarioActualId
@@ -211,23 +206,6 @@ export function PlanillaClient({
     });
   }
 
-  function marcar(tipo: "entrada" | "salida") {
-    startTransition(async () => {
-      const result = await marcarMiPlanilla({ tipo });
-      if (!result.ok) {
-        toast(result.error, "peligro");
-        return;
-      }
-      toast(
-        tipo === "entrada"
-          ? `Entrada marcada a las ${result.hora}`
-          : `Salida marcada a las ${result.hora}`,
-        "exito"
-      );
-      router.refresh();
-    });
-  }
-
   function eliminar(id: string) {
     if (!window.confirm("¿Eliminar este registro de planilla?")) return;
     startTransition(async () => {
@@ -265,47 +243,6 @@ export function PlanillaClient({
       {pending ? <LoadingOverlay label="Guardando planilla..." /> : null}
 
       <div className="space-y-6">
-        <Card>
-          <CardHeader>
-            <CardTitle>Mi asistencia de hoy</CardTitle>
-          </CardHeader>
-          <CardContent className="flex flex-wrap items-center gap-3">
-            <p className="text-sm text-sumi-700">
-              Entrada:{" "}
-              <span className="font-medium text-sumi-900">
-                {normalizarHora(miHoy?.horaEntrada) || "—"}
-              </span>
-              {" · "}
-              Salida:{" "}
-              <span className="font-medium text-sumi-900">
-                {normalizarHora(miHoy?.horaSalida) || "—"}
-              </span>
-              {" · "}
-              Horas:{" "}
-              <span className="font-medium text-sumi-900">
-                {formatearDuracion(
-                  minutosTrabajados(miHoy?.horaEntrada, miHoy?.horaSalida)
-                )}
-              </span>
-            </p>
-            <Button
-              type="button"
-              onClick={() => marcar("entrada")}
-              disabled={pending || Boolean(miHoy?.horaEntrada)}
-            >
-              Marcar entrada
-            </Button>
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={() => marcar("salida")}
-              disabled={pending || !miHoy?.horaEntrada || Boolean(miHoy?.horaSalida)}
-            >
-              Marcar salida
-            </Button>
-          </CardContent>
-        </Card>
-
         <Card>
           <CardHeader>
             <CardTitle>{editId ? "Editar registro" : "Registrar asistencia"}</CardTitle>

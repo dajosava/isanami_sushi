@@ -13,6 +13,8 @@ export const LIMITES = {
   /** Justificación al anular venta o cuenta */
   motivoAnulacion: 280,
   motivoAnulacionMin: 5,
+  /** Motivo al retirar efectivo de la caja */
+  motivoRetiro: 160,
   /** Suficiente para "99999999.99" en colones */
   precioMax: 99_999_999.99,
   /** Vista cocina / tickets: truncar visualmente */

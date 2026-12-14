@@ -10,20 +10,29 @@ export type GastoCajaItem = {
   fecha: string;
 };
 
+export type RetiroCajaItem = {
+  id: string;
+  monto: number;
+  motivo: string | null;
+  fecha: string;
+};
+
 export type DesgloseCajaTurno = {
   turnoId: string;
   montoApertura: number;
   ingresosEfectivo: number;
   gastosCaja: number;
+  retirosCaja: number;
   montoEsperado: number;
   gastos: GastoCajaItem[];
+  retiros: RetiroCajaItem[];
 };
 
 function redondear2(n: number) {
   return Math.round((n + Number.EPSILON) * 100) / 100;
 }
 
-/** Apertura + efectivo cobrado − gastos pagados con dinero de la caja. */
+/** Apertura + efectivo cobrado − gastos de caja − retiros. */
 export async function cargarDesgloseCajaTurno(
   turnoId: string
 ): Promise<{ ok: true; desglose: DesgloseCajaTurno } | { ok: false; error: string }> {
@@ -42,7 +51,7 @@ export async function cargarDesgloseCajaTurno(
   const hasta = (turno.cerrado_en as string | null) ?? new Date().toISOString();
   const montoApertura = Number(turno.monto_apertura ?? 0);
 
-  const [{ data: pagos }, { data: compras }] = await Promise.all([
+  const [{ data: pagos }, { data: compras }, retirosRes] = await Promise.all([
     supabase
       .from("pagos")
       .select("monto")
@@ -60,6 +69,11 @@ export async function cargarDesgloseCajaTurno(
       .gte("pagado_desde_caja_en", desde)
       .lte("pagado_desde_caja_en", hasta)
       .order("pagado_desde_caja_en", { ascending: true }),
+    supabase
+      .from("retiros_caja")
+      .select("id, monto, motivo, creado_en")
+      .eq("turno_id", turnoId)
+      .order("creado_en", { ascending: true }),
   ]);
 
   const ingresosEfectivo = redondear2(
@@ -83,8 +97,23 @@ export async function cargarDesgloseCajaTurno(
     };
   });
 
+  const retirosRaw =
+    retirosRes.error && /retiros_caja|schema cache|does not exist/i.test(retirosRes.error.message)
+      ? []
+      : (retirosRes.data ?? []);
+
+  const retiros: RetiroCajaItem[] = retirosRaw.map((r) => ({
+    id: r.id as string,
+    monto: Number(r.monto ?? 0),
+    motivo: (r.motivo as string | null) ?? null,
+    fecha: String(r.creado_en),
+  }));
+
   const gastosCaja = redondear2(gastos.reduce((acc, g) => acc + g.total, 0));
-  const montoEsperado = redondear2(montoApertura + ingresosEfectivo - gastosCaja);
+  const retirosCaja = redondear2(retiros.reduce((acc, r) => acc + r.monto, 0));
+  const montoEsperado = redondear2(
+    montoApertura + ingresosEfectivo - gastosCaja - retirosCaja
+  );
 
   return {
     ok: true as const,
@@ -93,17 +122,24 @@ export async function cargarDesgloseCajaTurno(
       montoApertura,
       ingresosEfectivo,
       gastosCaja,
+      retirosCaja,
       montoEsperado,
       gastos,
+      retiros,
     },
   };
 }
 
-/** Resumen ligero (sin lista) para varios turnos. */
+/** Resumen ligero para varios turnos. */
 export async function cargarResumenCajaTurnos(
   turnos: { id: string; cajero_id: string; abierto_en: string; cerrado_en: string | null }[]
-): Promise<Record<string, { ingresosEfectivo: number; gastosCaja: number }>> {
-  const out: Record<string, { ingresosEfectivo: number; gastosCaja: number }> = {};
+): Promise<
+  Record<string, { ingresosEfectivo: number; gastosCaja: number; retirosCaja: number }>
+> {
+  const out: Record<
+    string,
+    { ingresosEfectivo: number; gastosCaja: number; retirosCaja: number }
+  > = {};
   if (turnos.length === 0) return out;
 
   const supabase = createClient();
@@ -117,8 +153,9 @@ export async function cargarResumenCajaTurnos(
   }, turnos[0]!.cerrado_en ?? new Date().toISOString());
 
   const cajeroIds = [...new Set(turnos.map((t) => t.cajero_id))];
+  const turnoIds = turnos.map((t) => t.id);
 
-  const [{ data: pagos }, { data: compras }] = await Promise.all([
+  const [{ data: pagos }, { data: compras }, retirosRes] = await Promise.all([
     supabase
       .from("pagos")
       .select("monto, recibido_por, creado_en")
@@ -133,7 +170,16 @@ export async function cargarResumenCajaTurnos(
       .not("pagado_desde_caja_en", "is", null)
       .gte("pagado_desde_caja_en", desde)
       .lte("pagado_desde_caja_en", hasta),
+    supabase.from("retiros_caja").select("turno_id, monto").in("turno_id", turnoIds),
   ]);
+
+  const retirosPorTurno = new Map<string, number>();
+  if (!retirosRes.error) {
+    for (const r of retirosRes.data ?? []) {
+      const tid = String(r.turno_id);
+      retirosPorTurno.set(tid, (retirosPorTurno.get(tid) ?? 0) + Number(r.monto ?? 0));
+    }
+  }
 
   for (const t of turnos) {
     const fin = t.cerrado_en ?? new Date().toISOString();
@@ -157,7 +203,8 @@ export async function cargarResumenCajaTurnos(
         )
         .reduce((acc, c) => acc + Number(c.total ?? 0), 0)
     );
-    out[t.id] = { ingresosEfectivo, gastosCaja };
+    const retirosCaja = redondear2(retirosPorTurno.get(t.id) ?? 0);
+    out[t.id] = { ingresosEfectivo, gastosCaja, retirosCaja };
   }
 
   return out;

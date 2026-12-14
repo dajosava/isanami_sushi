@@ -23,6 +23,7 @@ export type TurnoCajaPdf = {
   monto_apertura: number;
   ingresos_efectivo?: number | null;
   gastos_caja?: number | null;
+  retiros_caja?: number | null;
   monto_esperado: number | null;
   monto_contado: number | null;
   diferencia: number | null;
@@ -234,7 +235,7 @@ export async function generarPdfCierreDiario(input: {
     drawLines("No hay turnos de caja para este dia.", 11);
   } else {
     for (const [i, t] of input.turnos.entries()) {
-      ensureSpace(170);
+      ensureSpace(190);
       drawLines(`Turno ${i + 1} - ${t.cajero}`, 12, { bold: true });
       drawPair("Estado", t.estado);
       drawPair("Apertura", formatFechaHoraCR(t.abierto_en));
@@ -242,6 +243,7 @@ export async function generarPdfCierreDiario(input: {
       drawPair("Monto apertura", colon(t.monto_apertura));
       drawPair("+ Ventas efectivo", colon(t.ingresos_efectivo));
       drawPair("- Gastos de caja", colon(t.gastos_caja));
+      drawPair("- Retiros de efectivo", colon(t.retiros_caja));
       drawPair("Deberia quedar (esperado)", colon(t.monto_esperado));
       drawPair("Contado", colon(t.monto_contado));
       drawPair("Diferencia", colon(t.diferencia));

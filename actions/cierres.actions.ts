@@ -13,9 +13,11 @@ import {
   cargarResumenCajaTurnos,
   type DesgloseCajaTurno,
   type GastoCajaItem,
+  type RetiroCajaItem,
 } from "@/lib/contabilidad/desglose-caja-turno";
+import { LIMITES } from "@/lib/limites-campos";
 
-export type { DesgloseCajaTurno, GastoCajaItem };
+export type { DesgloseCajaTurno, GastoCajaItem, RetiroCajaItem };
 
 function redondear2(n: number) {
   return Math.round((n + Number.EPSILON) * 100) / 100;
@@ -42,9 +44,59 @@ export async function abrirTurnoCaja(montoApertura: number) {
   return { ok: true as const, turnoId: data.id };
 }
 
-/** Apertura + efectivo cobrado − gastos pagados con dinero de la caja. */
+/** Apertura + efectivo cobrado − gastos de caja − retiros. */
 export async function obtenerDesgloseCajaTurno(turnoId: string) {
   return cargarDesgloseCajaTurno(turnoId);
+}
+
+/** Registra un retiro de efectivo de la caja abierta (p. ej. dejar ~₡50.000). */
+export async function registrarRetiroCaja(input: {
+  turnoId: string;
+  monto: number;
+  motivo?: string;
+}) {
+  const supabase = createClient();
+  const { data: userData } = await supabase.auth.getUser();
+  if (!userData.user) return { ok: false as const, error: "No autenticado" };
+
+  const monto = redondear2(Number(input.monto));
+  if (!Number.isFinite(monto) || monto <= 0) {
+    return { ok: false as const, error: "Indica un monto de retiro válido" };
+  }
+
+  const motivo = (input.motivo ?? "").trim().slice(0, LIMITES.motivoRetiro);
+
+  const { data: turno, error: errorTurno } = await supabase
+    .from("turnos_caja")
+    .select("id, estado")
+    .eq("id", input.turnoId)
+    .maybeSingle();
+
+  if (errorTurno) return { ok: false as const, error: errorTurno.message };
+  if (!turno) return { ok: false as const, error: "Turno no encontrado" };
+  if (turno.estado !== "abierto") {
+    return { ok: false as const, error: "Solo se pueden registrar retiros en un turno abierto" };
+  }
+
+  const { error } = await supabase.from("retiros_caja").insert({
+    turno_id: input.turnoId,
+    monto,
+    motivo: motivo || null,
+    registrado_por: userData.user.id,
+  });
+
+  if (error) {
+    if (/retiros_caja|schema cache|does not exist/i.test(error.message)) {
+      return {
+        ok: false as const,
+        error: "Falta aplicar la migración de retiros de caja (0054) en Supabase.",
+      };
+    }
+    return { ok: false as const, error: error.message };
+  }
+
+  revalidatePath("/contabilidad/cierres");
+  return { ok: true as const };
 }
 
 export async function obtenerResumenCajaTurnos(

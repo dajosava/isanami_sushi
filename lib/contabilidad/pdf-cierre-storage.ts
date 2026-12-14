@@ -51,6 +51,7 @@ export async function cargarTurnosCierrePdf(fechaYYYYMMDD: string): Promise<Turn
       monto_apertura: Number(t.monto_apertura ?? 0),
       ingresos_efectivo: r?.ingresosEfectivo ?? 0,
       gastos_caja: r?.gastosCaja ?? 0,
+      retiros_caja: r?.retirosCaja ?? 0,
       monto_esperado: t.monto_esperado != null ? Number(t.monto_esperado) : null,
       monto_contado: t.monto_contado != null ? Number(t.monto_contado) : null,
       diferencia: t.diferencia != null ? Number(t.diferencia) : null,
