@@ -152,6 +152,33 @@ export async function actualizarUsuario(input: {
   return { ok: true as const };
 }
 
+/** Admin define una nueva contraseña de acceso para un usuario. */
+export async function cambiarContrasenaUsuario(input: {
+  id: string;
+  password: string;
+}) {
+  const auth = await requireAdmin();
+  if (!auth.ok) return { ok: false as const, error: auth.error };
+
+  const password = input.password.trim();
+  if (password.length < 6) {
+    return {
+      ok: false as const,
+      error: "La contraseña debe tener al menos 6 caracteres",
+    };
+  }
+
+  const admin = createServiceRoleClient();
+  const { error } = await admin.auth.admin.updateUserById(input.id, {
+    password,
+  });
+
+  if (error) return { ok: false as const, error: error.message };
+
+  revalidatePath("/admin/usuarios");
+  return { ok: true as const };
+}
+
 const productoSchema = z.object({
   id: z.string().uuid().optional(),
   nombre: z.string().trim().min(2).max(LIMITES.productoNombre),

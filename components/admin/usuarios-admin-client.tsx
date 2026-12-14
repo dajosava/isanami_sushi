@@ -2,7 +2,11 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { actualizarUsuario, crearUsuario } from "@/actions/admin.actions";
+import {
+  actualizarUsuario,
+  cambiarContrasenaUsuario,
+  crearUsuario,
+} from "@/actions/admin.actions";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -99,6 +103,7 @@ export function UsuariosAdminClient({
   const [editRol, setEditRol] = useState<string>("mesero");
   const [editActivo, setEditActivo] = useState(true);
   const [editModulos, setEditModulos] = useState<ModuloId[]>([]);
+  const [editPassword, setEditPassword] = useState("");
 
   function onRolCrearChange(nuevo: string) {
     setRol(nuevo);
@@ -152,6 +157,7 @@ export function UsuariosAdminClient({
     setEditNombre(u.nombre);
     setEditRol(u.rol);
     setEditActivo(u.activo);
+    setEditPassword("");
     setEditModulos(
       u.modulos.length > 0 ? u.modulos : modulosPorDefectoRol(u.rol as Rol)
     );
@@ -159,6 +165,7 @@ export function UsuariosAdminClient({
 
   function cancelarEdicion() {
     setEditId(null);
+    setEditPassword("");
   }
 
   function guardarEdicion() {
@@ -174,6 +181,12 @@ export function UsuariosAdminClient({
       return;
     }
 
+    const nuevaClave = editPassword.trim();
+    if (nuevaClave && nuevaClave.length < 6) {
+      toast("La nueva contraseña debe tener al menos 6 caracteres", "peligro");
+      return;
+    }
+
     startTransition(async () => {
       const result = await actualizarUsuario({
         id: editId,
@@ -186,8 +199,26 @@ export function UsuariosAdminClient({
         toast(result.error, "peligro");
         return;
       }
-      toast("Usuario actualizado", "exito");
+
+      if (nuevaClave) {
+        const passRes = await cambiarContrasenaUsuario({
+          id: editId,
+          password: nuevaClave,
+        });
+        if (!passRes.ok) {
+          toast(
+            `Datos guardados, pero no se pudo cambiar la clave: ${passRes.error}`,
+            "peligro"
+          );
+          return;
+        }
+        toast("Usuario y contraseña actualizados", "exito");
+      } else {
+        toast("Usuario actualizado", "exito");
+      }
+
       setEditId(null);
+      setEditPassword("");
       router.refresh();
     });
   }
@@ -371,7 +402,7 @@ export function UsuariosAdminClient({
                 <p className="mb-2 text-sm font-medium text-sumi-900">
                   Editar · {editandoUsuario.nombre}
                 </p>
-                <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
                   <Input
                     value={editNombre}
                     onChange={(e) => setEditNombre(e.target.value)}
@@ -400,6 +431,20 @@ export function UsuariosAdminClient({
                     />
                     {editActivo ? "Activo" : "Inactivo"}
                   </label>
+                  <div className="sm:col-span-2 lg:col-span-2">
+                    <Input
+                      type="password"
+                      name="editar-contrasena"
+                      autoComplete="new-password"
+                      placeholder="contraseña (dejar vacío para no cambiar)"
+                      value={editPassword}
+                      onChange={(e) => setEditPassword(e.target.value)}
+                      className="h-9"
+                    />
+                    <p className="mt-1 text-[11px] text-sumi-600">
+                      Solo llená este campo si querés resetear la clave de acceso.
+                    </p>
+                  </div>
                   <div className="flex gap-2">
                     <Button
                       type="button"
