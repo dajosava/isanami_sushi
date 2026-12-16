@@ -40,6 +40,7 @@ export async function abrirTurnoCaja(montoApertura: number) {
 
   if (error) return { ok: false as const, error: error.message };
 
+  revalidatePath("/gestion-administrativa");
   revalidatePath("/contabilidad/cierres");
   return { ok: true as const, turnoId: data.id };
 }
@@ -95,6 +96,7 @@ export async function registrarRetiroCaja(input: {
     return { ok: false as const, error: error.message };
   }
 
+  revalidatePath("/gestion-administrativa");
   revalidatePath("/contabilidad/cierres");
   return { ok: true as const };
 }
@@ -137,6 +139,7 @@ export async function cerrarTurnoCaja(input: { turnoId: string; montoContado: nu
 
   if (error) return { ok: false as const, error: error.message };
 
+  revalidatePath("/gestion-administrativa");
   revalidatePath("/contabilidad/cierres");
   return {
     ok: true as const,
@@ -206,6 +209,7 @@ export async function generarCierreDiario(fecha?: string) {
       },
     });
 
+    revalidatePath("/gestion-administrativa");
     revalidatePath("/contabilidad/cierres");
     revalidatePath("/contabilidad/reportes");
     revalidatePath("/contabilidad/reportes/cierres");
@@ -257,6 +261,7 @@ export async function obtenerPdfCierreDiario(cierreId: string) {
 
     if (!url) return { ok: false as const, error: "No se pudo obtener el PDF" };
 
+    revalidatePath("/gestion-administrativa");
     revalidatePath("/contabilidad/cierres");
     revalidatePath("/contabilidad/reportes/cierres");
     return { ok: true as const, pdfUrl: url };

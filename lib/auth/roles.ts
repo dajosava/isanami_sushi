@@ -15,11 +15,39 @@ export type Rol = (typeof ROLES)[keyof typeof ROLES];
 
 export const RUTAS_POR_ROL: Record<Rol, string[]> = {
   admin: ["*"],
-  gerente: ["/pedidos", "/cocina", "/inventario", "/contabilidad", "/ventas", "/facturacion", "/analitica", "/asistencia", "/planilla", "/admin/mesas", "/acerca"],
-  cajero: ["/pedidos", "/ventas", "/facturacion", "/asistencia", "/contabilidad", "/acerca"],
-  mesero: ["/pedidos", "/asistencia", "/acerca"],
-  cocina: ["/cocina", "/asistencia", "/acerca"],
-  contador: ["/asistencia", "/contabilidad", "/analitica", "/planilla", "/acerca"],
+  gerente: [
+    "/pedidos",
+    "/cocina",
+    "/inventario",
+    "/contabilidad",
+    "/ventas",
+    "/facturacion",
+    "/analitica",
+    "/asistencia",
+    "/gestion-administrativa",
+    "/planilla",
+    "/admin/mesas",
+    "/acerca",
+  ],
+  cajero: [
+    "/pedidos",
+    "/ventas",
+    "/facturacion",
+    "/asistencia",
+    "/gestion-administrativa",
+    "/contabilidad",
+    "/acerca",
+  ],
+  mesero: ["/pedidos", "/asistencia", "/gestion-administrativa", "/acerca"],
+  cocina: ["/cocina", "/asistencia", "/gestion-administrativa", "/acerca"],
+  contador: [
+    "/asistencia",
+    "/gestion-administrativa",
+    "/contabilidad",
+    "/analitica",
+    "/planilla",
+    "/acerca",
+  ],
 };
 
 export function puedeAcceder(rol: Rol, ruta: string): boolean {

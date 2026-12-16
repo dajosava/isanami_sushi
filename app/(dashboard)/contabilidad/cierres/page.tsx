@@ -1,7 +1,6 @@
 import { createClient } from "@/lib/supabase/server";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { CajaControls } from "@/components/contabilidad/caja-controls";
 import { ImprimirCierreButton } from "@/components/contabilidad/imprimir-cierre-button";
 import { cargarResumenCajaTurnos } from "@/lib/contabilidad/desglose-caja-turno";
 import { formatColon, formatFechaHoraCR } from "@/lib/utils";
@@ -25,7 +24,6 @@ export default async function CierresPage() {
       .limit(62),
   ]);
 
-  const turnoAbierto = turnos?.find((t) => t.estado === "abierto");
   const resumenPorTurno = await cargarResumenCajaTurnos(
     (turnos ?? []).map((t) => ({
       id: t.id,
@@ -39,12 +37,15 @@ export default async function CierresPage() {
     <div>
       <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
         <h1 className="font-display text-2xl">Cierres de caja por turno</h1>
-        <Link href="/contabilidad/reportes" className="text-sm underline hover:text-white">
-          Reportes contador
-        </Link>
+        <div className="flex flex-wrap gap-3 text-sm">
+          <Link href="/gestion-administrativa" className="underline hover:text-white">
+            Gestión Administrativa
+          </Link>
+          <Link href="/contabilidad/reportes" className="underline hover:text-white">
+            Reportes contador
+          </Link>
+        </div>
       </div>
-
-      <CajaControls turnoAbiertoId={turnoAbierto?.id ?? null} />
 
       <Card className="mb-6 overflow-x-auto">
         <CardHeader>

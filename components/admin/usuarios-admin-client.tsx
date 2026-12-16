@@ -53,8 +53,8 @@ function ModulosCheckboxes({
   const visibles = MODULOS_APP.filter((m) => m.id !== "acerca");
 
   function toggleSafe(id: ModuloId) {
-    // Asistencia siempre queda activa para todo el personal
-    if (id === "asistencia") return;
+    // Asistencia y Gestión Administrativa siempre para todo el personal
+    if (id === "asistencia" || id === "gestion-administrativa") return;
     toggle(id);
   }
 
@@ -65,7 +65,7 @@ function ModulosCheckboxes({
       ) : null}
       <div className="grid grid-cols-2 gap-x-2 gap-y-0.5 sm:grid-cols-3">
         {visibles.map((m) => {
-          const locked = m.id === "asistencia";
+          const locked = m.id === "asistencia" || m.id === "gestion-administrativa";
           const checked = value.includes(m.id) || locked;
           return (
             <label

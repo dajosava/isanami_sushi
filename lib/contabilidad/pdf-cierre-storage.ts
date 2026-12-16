@@ -63,6 +63,7 @@ export async function cargarTurnosCierrePdf(fechaYYYYMMDD: string): Promise<Turn
 /**
  * Medios del día alineados a lo vendido (total_comprobante).
  * Si hay varios pagos, reparte la venta en proporción a cada pago.
+ * Los cobros mixtos se desglosan en efectivo / tarjeta / SINPE cuando hay partes.
  */
 export async function cargarConciliacionPagosPdf(
   fechaYYYYMMDD: string,
@@ -73,7 +74,7 @@ export async function cargarConciliacionPagosPdf(
 
   const { data: facturas } = await supabase
     .from("facturas")
-    .select("id, numero_comprobante, total_comprobante, pagos(metodo, monto)")
+    .select("id, numero_comprobante, medio_pago, total_comprobante, pagos(metodo, monto)")
     .eq("estado", "cobrada")
     .gte("fecha_emision", startIso)
     .lte("fecha_emision", endIso);
@@ -82,33 +83,61 @@ export async function cargarConciliacionPagosPdf(
   let tarjeta = 0;
   let sinpe = 0;
   let mixto = 0;
+  const mixtosDetalle: ConciliacionPagosPdf["mixtosDetalle"] = [];
   const comprobantesMixto: ConciliacionPagosPdf["comprobantesMixto"] = [];
 
   for (const f of facturas ?? []) {
     const pagos = Array.isArray(f.pagos) ? f.pagos : f.pagos ? [f.pagos] : [];
     const venta = Number(f.total_comprobante ?? 0);
     const sumaPagos = pagos.reduce((a, p) => a + Number(p.monto ?? 0), 0);
-    let mixtoAsignado = 0;
+
+    let ef = 0;
+    let tar = 0;
+    let sin = 0;
+    let mixSinDesglose = 0;
 
     for (const p of pagos) {
       const bruto = Number(p.monto ?? 0);
       const asignado =
         sumaPagos > 0 ? Math.round(((venta * bruto) / sumaPagos) * 100) / 100 : 0;
       const metodo = String(p.metodo ?? "");
-      if (metodo === "efectivo") efectivo += asignado;
-      else if (metodo === "tarjeta") tarjeta += asignado;
-      else if (metodo === "sinpe") sinpe += asignado;
-      else if (metodo === "mixto") {
-        mixto += asignado;
-        mixtoAsignado += asignado;
-      }
+      if (metodo === "efectivo") ef += asignado;
+      else if (metodo === "tarjeta") tar += asignado;
+      else if (metodo === "sinpe") sin += asignado;
+      else if (metodo === "mixto") mixSinDesglose += asignado;
     }
 
-    if (mixtoAsignado > 0) {
-      comprobantesMixto.push({
+    efectivo += ef;
+    tarjeta += tar;
+    sinpe += sin;
+    mixto += mixSinDesglose;
+
+    const metodosAtomicos = new Set(
+      pagos
+        .map((p) => String(p.metodo ?? ""))
+        .filter((m) => m === "efectivo" || m === "tarjeta" || m === "sinpe")
+    );
+    const esMixto =
+      String(f.medio_pago ?? "") === "mixto" ||
+      mixSinDesglose > 0 ||
+      metodosAtomicos.size >= 2;
+
+    if (esMixto) {
+      const totalMixto = Math.round((ef + tar + sin + mixSinDesglose) * 100) / 100;
+      mixtosDetalle.push({
         numero: f.numero_comprobante,
-        monto: Math.round(mixtoAsignado * 100) / 100,
+        efectivo: Math.round(ef * 100) / 100,
+        tarjeta: Math.round(tar * 100) / 100,
+        sinpe: Math.round(sin * 100) / 100,
+        sinDesglose: Math.round(mixSinDesglose * 100) / 100,
+        total: totalMixto,
       });
+      if (mixSinDesglose > 0) {
+        comprobantesMixto.push({
+          numero: f.numero_comprobante,
+          monto: Math.round(mixSinDesglose * 100) / 100,
+        });
+      }
     }
   }
 
@@ -127,6 +156,7 @@ export async function cargarConciliacionPagosPdf(
     totalPagos,
     ventas: round2(ventasTotales),
     diferencia: round2(ventasTotales - totalPagos),
+    mixtosDetalle,
     comprobantesMixto,
     comprobantesDescuadre: [],
   };

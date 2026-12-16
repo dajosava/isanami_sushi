@@ -39,15 +39,29 @@ export type IvaDetallePdf = {
   factura_electronica: boolean;
 };
 
+/** Desglose de un cobro mixto en el PDF de cierre. */
+export type MixtoDetallePdf = {
+  numero: string;
+  efectivo: number;
+  tarjeta: number;
+  sinpe: number;
+  /** Monto que quedó como metodo=mixto sin partes (legado). */
+  sinDesglose: number;
+  total: number;
+};
+
 export type ConciliacionPagosPdf = {
   efectivo: number;
   tarjeta: number;
   sinpe: number;
+  /** Solo montos con metodo=mixto sin desglose efectivo/tarjeta/sinpe. */
   mixto: number;
   totalPagos: number;
   ventas: number;
   diferencia: number;
-  /** Comprobantes con pago metodo=mixto sin desglose efectivo/tarjeta/sinpe */
+  /** Cobros mixtos con su desglose por medio. */
+  mixtosDetalle: MixtoDetallePdf[];
+  /** @deprecated Usar mixtosDetalle; se mantiene por compatibilidad. */
   comprobantesMixto: { numero: string; monto: number }[];
   /** Comprobantes cobrados cuyo total no coincide con la suma de pagos */
   comprobantesDescuadre: { numero: string; venta: number; pagos: number }[];
@@ -188,13 +202,21 @@ export async function generarPdfCierreDiario(input: {
   drawPair("Comprobantes anulados", String(input.cierre.total_anulado));
   y -= 6;
 
-  if (conc && conc.comprobantesMixto.length > 0) {
-    drawLines("Cobros mixtos sin desglose", 12, { bold: true });
+  const mixtosDetalle = conc?.mixtosDetalle ?? [];
+  if (mixtosDetalle.length > 0) {
+    drawLines("Cobros mixtos (desglose)", 12, { bold: true });
     y -= 2;
-    for (const c of conc.comprobantesMixto) {
-      drawPair(c.numero, colon(c.monto));
+    for (const m of mixtosDetalle) {
+      ensureSpace(90);
+      drawLines(m.numero, 11, { bold: true });
+      drawPair("Total mixto", colon(m.total));
+      if (m.efectivo > 0) drawPair("  Efectivo", colon(m.efectivo));
+      if (m.tarjeta > 0) drawPair("  Tarjeta", colon(m.tarjeta));
+      if (m.sinpe > 0) drawPair("  SINPE", colon(m.sinpe));
+      if (m.sinDesglose > 0) drawPair("  Sin desglose", colon(m.sinDesglose));
+      y -= 4;
     }
-    y -= 6;
+    y -= 4;
   }
 
   const ivaLines = input.ivaDetalle ?? [];

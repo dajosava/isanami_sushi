@@ -186,6 +186,9 @@ export function mensajeParaRuta(pathname: string): string {
     return "Cargando ventas...";
   }
   if (pathname.startsWith("/asistencia")) return "Cargando asistencia...";
+  if (pathname.startsWith("/gestion-administrativa")) {
+    return "Cargando gestión administrativa...";
+  }
   if (pathname.startsWith("/planilla")) return "Cargando planilla...";
   if (pathname.startsWith("/inventario/compras")) return "Cargando compras...";
   if (pathname.startsWith("/inventario")) return "Cargando inventario...";

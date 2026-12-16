@@ -6,6 +6,11 @@ export const MODULOS_APP = [
   { id: "cocina", label: "Cocina", href: "/cocina" },
   { id: "ventas", label: "Ventas", href: "/ventas" },
   { id: "asistencia", label: "Asistencia", href: "/asistencia" },
+  {
+    id: "gestion-administrativa",
+    label: "Gestión Administrativa",
+    href: "/gestion-administrativa",
+  },
   { id: "planilla", label: "Planilla", href: "/planilla" },
   { id: "inventario", label: "Inventario", href: "/inventario/insumos" },
   { id: "compras", label: "Compras y gastos", href: "/inventario/compras" },
@@ -35,6 +40,7 @@ export function normalizarModulos(raw: unknown): ModuloId[] {
   }
   // Siempre disponibles para todo el personal
   if (!out.includes("asistencia")) out.push("asistencia");
+  if (!out.includes("gestion-administrativa")) out.push("gestion-administrativa");
   if (!out.includes("acerca")) out.push("acerca");
   return out;
 }
@@ -50,6 +56,7 @@ export function modulosPorDefectoRol(rol: Rol): ModuloId[] {
         "cocina",
         "ventas",
         "asistencia",
+        "gestion-administrativa",
         "planilla",
         "inventario",
         "compras",
@@ -59,15 +66,22 @@ export function modulosPorDefectoRol(rol: Rol): ModuloId[] {
         "acerca",
       ];
     case "cajero":
-      return ["pedidos", "ventas", "asistencia", "contabilidad", "acerca"];
+      return ["pedidos", "ventas", "asistencia", "gestion-administrativa", "contabilidad", "acerca"];
     case "mesero":
-      return ["pedidos", "asistencia", "acerca"];
+      return ["pedidos", "asistencia", "gestion-administrativa", "acerca"];
     case "cocina":
-      return ["cocina", "asistencia", "acerca"];
+      return ["cocina", "asistencia", "gestion-administrativa", "acerca"];
     case "contador":
-      return ["asistencia", "contabilidad", "analitica", "planilla", "acerca"];
+      return [
+        "asistencia",
+        "gestion-administrativa",
+        "contabilidad",
+        "analitica",
+        "planilla",
+        "acerca",
+      ];
     default:
-      return ["asistencia", "acerca"];
+      return ["asistencia", "gestion-administrativa", "acerca"];
   }
 }
 

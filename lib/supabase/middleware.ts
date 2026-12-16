@@ -42,6 +42,9 @@ export async function updateSession(request: NextRequest) {
     request.nextUrl.pathname.startsWith("/facturacion") ||
     request.nextUrl.pathname.startsWith("/inventario") ||
     request.nextUrl.pathname.startsWith("/contabilidad") ||
+    request.nextUrl.pathname.startsWith("/gestion-administrativa") ||
+    request.nextUrl.pathname.startsWith("/asistencia") ||
+    request.nextUrl.pathname.startsWith("/planilla") ||
     request.nextUrl.pathname.startsWith("/admin") ||
     request.nextUrl.pathname.startsWith("/analitica") ||
     request.nextUrl.pathname.startsWith("/acerca");

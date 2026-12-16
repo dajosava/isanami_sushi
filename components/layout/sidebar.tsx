@@ -21,6 +21,7 @@ import {
   Clock,
   Wallet,
   Info,
+  Briefcase,
 } from "lucide-react";
 import type { Rol } from "@/lib/auth/roles";
 import {
@@ -46,6 +47,14 @@ const NAV_ITEMS: NavItem[] = [
   { href: "/cocina", label: "Cocina", kanji: "厨房", icon: ChefHat, modulo: "cocina", roles: ["admin", "gerente", "cocina"] },
   { href: "/ventas", label: "Ventas", kanji: "売上", icon: Receipt, modulo: "ventas", roles: ["admin", "gerente", "cajero"] },
   { href: "/asistencia", label: "Asistencia", kanji: "出勤", icon: Clock, modulo: "asistencia", roles: ["admin", "gerente", "cajero", "mesero", "cocina", "contador"] },
+  {
+    href: "/gestion-administrativa",
+    label: "Gestión Administrativa",
+    kanji: "事務",
+    icon: Briefcase,
+    modulo: "gestion-administrativa",
+    roles: ["admin", "gerente", "cajero", "mesero", "cocina", "contador"],
+  },
   { href: "/planilla", label: "Planilla", kanji: "給与", icon: Wallet, modulo: "planilla", roles: ["admin", "gerente", "contador"] },
   { href: "/inventario/insumos", label: "Inventario", kanji: "在庫", icon: Package, modulo: "inventario", roles: ["admin", "gerente"] },
   { href: "/inventario/compras", label: "Compras y gastos", kanji: "仕入", icon: ShoppingCart, modulo: "compras", roles: ["admin", "gerente"] },
