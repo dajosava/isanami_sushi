@@ -6,7 +6,12 @@ export function cn(...inputs: ClassValue[]) {
 }
 
 export function formatColon(value: number) {
-  return `\u20a1${value.toLocaleString("es-CR")}`;
+  const n = Number(value);
+  const seguro = Number.isFinite(n) ? n : 0;
+  return `\u20a1${seguro.toLocaleString("es-CR", {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 2,
+  })}`;
 }
 
 /** Hora fija HH:mm en zona CR — evita mismatch de hidratación con toLocaleTimeString. */
