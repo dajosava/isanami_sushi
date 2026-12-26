@@ -65,7 +65,7 @@ export default async function VentasPage({
     <div className="space-y-4">
       <SectionTitle kanji="売上" title="Ventas" className="mb-2" />
 
-      <Card className="overflow-hidden">
+      <Card className="isanami-sticky-filtros overflow-hidden shadow-lg">
         <CardHeader>
           <CardTitle>Periodo</CardTitle>
         </CardHeader>

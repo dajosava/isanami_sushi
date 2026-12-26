@@ -1,5 +1,8 @@
 import { createClient } from "@/lib/supabase/server";
-import { sumarIvaElectronicaPeriodo } from "@/lib/ventas/iva-electronica";
+import {
+  sumarIvaElectronicaPeriodo,
+  sumarServicioPeriodo,
+} from "@/lib/ventas/iva-electronica";
 
 export interface VentasKpis {
   ingresos_brutos: number;
@@ -8,6 +11,8 @@ export interface VentasKpis {
   num_ordenes: number;
   ticket_promedio: number;
   facturas_anuladas: number;
+  /** 10% de servicio cobrado en mesa (total_servicio). */
+  servicio_10: number;
 }
 
 export interface VentasPagoMetodo {
@@ -34,13 +39,15 @@ export interface ResumenVentas {
 
 function asKpis(raw: unknown): VentasKpis {
   const o = (raw ?? {}) as Record<string, unknown>;
+  const ingresosBrutos = Number(o.ingresos_brutos ?? 0);
   return {
-    ingresos_brutos: Number(o.ingresos_brutos ?? 0),
+    ingresos_brutos: ingresosBrutos,
     ingresos_netos: Number(o.ingresos_netos ?? 0),
     impuesto_total: Number(o.impuesto_total ?? 0),
     num_ordenes: Number(o.num_ordenes ?? 0),
     ticket_promedio: Number(o.ticket_promedio ?? 0),
     facturas_anuladas: Number(o.facturas_anuladas ?? 0),
+    servicio_10: 0,
   };
 }
 
@@ -78,7 +85,7 @@ export async function cargarResumenVentas(
   const supabase = createClient();
   const canal = null;
 
-  const [kpisRes, pagosRes, topRes, bajaRes, ivaElectronica] = await Promise.all([
+  const [kpisRes, pagosRes, topRes, bajaRes, ivaElectronica, servicio10] = await Promise.all([
     supabase.rpc("analytics_kpis", { p_desde: desde, p_hasta: hasta, p_canal: canal }),
     supabase.rpc("analytics_pagos_metodo", { p_desde: desde, p_hasta: hasta, p_canal: canal }),
     supabase.rpc("analytics_top_productos", {
@@ -94,6 +101,7 @@ export async function cargarResumenVentas(
       p_canal: canal,
     }),
     sumarIvaElectronicaPeriodo(desde, hasta),
+    sumarServicioPeriodo(desde, hasta),
   ]);
 
   const error =
@@ -115,6 +123,7 @@ export async function cargarResumenVentas(
   const kpis = asKpis(kpisRes.data);
   // Solo IVA de factura electrónica (checkbox al cobrar), no todo total_impuesto
   kpis.impuesto_total = ivaElectronica;
+  kpis.servicio_10 = servicio10;
 
   return {
     kpis,

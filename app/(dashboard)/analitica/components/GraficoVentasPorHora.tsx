@@ -12,6 +12,7 @@ import {
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { formatColon } from "@/lib/utils";
 import type { VentaHora } from "../lib/types";
+import { COLOR_BARRAS_HORA, COLOR_GRID } from "../lib/colores-grafico";
 
 export function GraficoVentasPorHora({
   datos,
@@ -38,11 +39,11 @@ export function GraficoVentasPorHora({
         ) : (
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={chartData}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#e4e0d3" />
+              <CartesianGrid strokeDasharray="3 3" stroke={COLOR_GRID} />
               <XAxis dataKey="etiqueta" tick={{ fontSize: 10 }} />
               <YAxis tick={{ fontSize: 11 }} />
               <Tooltip formatter={(v) => formatColon(Number(v))} />
-              <Bar dataKey="total" fill="#a8324c" radius={[4, 4, 0, 0]} />
+              <Bar dataKey="total" fill={COLOR_BARRAS_HORA} radius={[4, 4, 0, 0]} />
             </BarChart>
           </ResponsiveContainer>
         )}

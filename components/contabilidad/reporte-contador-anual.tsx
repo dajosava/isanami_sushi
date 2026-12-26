@@ -47,7 +47,10 @@ export function ReporteContadorAnualView({
 
   return (
     <div className="space-y-6">
-      <form onSubmit={aplicar} className="flex flex-wrap items-end gap-3">
+      <form
+        onSubmit={aplicar}
+        className="isanami-sticky-filtros -mx-1 flex flex-wrap items-end gap-3 rounded-lg bg-sumi-2/95 px-1 py-2 backdrop-blur-md"
+      >
         <div>
           <label className="mb-1 block text-sm font-medium text-sumi-800">Año</label>
           <Input name="anio" type="number" min={2000} max={2100} defaultValue={anio} className="w-28" />
@@ -57,7 +60,7 @@ export function ReporteContadorAnualView({
         </Button>
         <a
           href={exportUrl}
-          className="rounded-md border border-gold/35 bg-washi/90 px-4 py-2 text-sm font-medium text-ink hover:bg-washi"
+          className="rounded-md border border-gold/35 bg-washi/90 px-4 py-2 text-sm font-medium !text-ink hover:bg-washi hover:!text-ink"
         >
           Exportar CSV
         </a>

@@ -68,6 +68,10 @@ export function VentasResumen({ resumen }: { resumen: ResumenVentas }) {
     { label: "Órdenes", value: String(kpis.num_ordenes) },
     { label: "Ticket promedio", value: formatColon(kpis.ticket_promedio) },
     { label: "IVA cobrado", value: formatColon(kpis.impuesto_total) },
+    {
+      label: "%10 Servicio",
+      value: formatColon(kpis.servicio_10),
+    },
   ] as const;
 
   return (
@@ -81,7 +85,7 @@ export function VentasResumen({ resumen }: { resumen: ResumenVentas }) {
         </p>
       ) : null}
 
-      <div className="isanami-card-grid grid-cols-1 xs:grid-cols-2 lg:grid-cols-4">
+      <div className="isanami-card-grid grid-cols-1 xs:grid-cols-2 lg:grid-cols-5">
         {kpisUi.map((k) => (
           <Card key={k.label}>
             <CardHeader className="py-2">

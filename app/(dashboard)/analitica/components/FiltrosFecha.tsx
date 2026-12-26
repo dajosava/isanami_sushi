@@ -50,7 +50,7 @@ export function FiltrosFecha({
   }
 
   return (
-    <div className="isanami-panel overflow-hidden">
+    <div className="isanami-panel isanami-sticky-filtros overflow-hidden shadow-lg">
       <div className="isanami-panel-header px-4 py-3">
         <h2 className="font-display text-lg font-semibold text-washi-50">Filtros</h2>
         {cargando ? <span className="text-xs text-washi-50/70">Actualizando...</span> : null}

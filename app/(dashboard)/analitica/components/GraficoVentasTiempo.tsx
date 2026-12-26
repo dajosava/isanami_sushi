@@ -12,6 +12,7 @@ import {
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { formatColon } from "@/lib/utils";
 import type { VentaDia } from "../lib/types";
+import { COLOR_GRID, COLOR_LINEA_VENTAS } from "../lib/colores-grafico";
 
 export function GraficoVentasTiempo({
   datos,
@@ -33,11 +34,17 @@ export function GraficoVentasTiempo({
         ) : (
           <ResponsiveContainer width="100%" height="100%">
             <LineChart data={datos}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#e4e0d3" />
+              <CartesianGrid strokeDasharray="3 3" stroke={COLOR_GRID} />
               <XAxis dataKey="fecha" tick={{ fontSize: 11 }} />
               <YAxis tick={{ fontSize: 11 }} />
               <Tooltip formatter={(v) => formatColon(Number(v))} />
-              <Line type="monotone" dataKey="total" stroke="#c94b66" strokeWidth={2} dot={false} />
+              <Line
+                type="monotone"
+                dataKey="total"
+                stroke={COLOR_LINEA_VENTAS}
+                strokeWidth={2}
+                dot={false}
+              />
             </LineChart>
           </ResponsiveContainer>
         )}

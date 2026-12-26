@@ -31,3 +31,25 @@ export async function sumarIvaElectronicaPeriodo(
   const total = (data ?? []).reduce((acc, row) => acc + Number(row.total_impuesto ?? 0), 0);
   return Math.round((total + Number.EPSILON) * 100) / 100;
 }
+
+/** Suma el 10% de servicio cobrado en el periodo (mesa). */
+export async function sumarServicioPeriodo(
+  desdeYYYYMMDD: string,
+  hastaYYYYMMDD: string
+): Promise<number> {
+  const supabase = createClient();
+  const { startIso } = rangoDiaCR(desdeYYYYMMDD);
+  const { endIso } = rangoDiaCR(hastaYYYYMMDD);
+
+  const { data, error } = await supabase
+    .from("facturas")
+    .select("total_servicio")
+    .eq("estado", "cobrada")
+    .gte("fecha_emision", startIso)
+    .lte("fecha_emision", endIso);
+
+  if (error) return 0;
+
+  const total = (data ?? []).reduce((acc, row) => acc + Number(row.total_servicio ?? 0), 0);
+  return Math.round((total + Number.EPSILON) * 100) / 100;
+}

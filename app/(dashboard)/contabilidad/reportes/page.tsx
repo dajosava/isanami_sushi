@@ -27,7 +27,7 @@ export default async function ReportesContadorHubPage() {
               <CardTitle>Reporte mensual</CardTitle>
             </CardHeader>
             <CardContent className="text-sm text-sumi-700">
-              Total vendido, IVA cobrado, compras, IVA 13% / 1% y diferencia aproximada para Hacienda.
+              Total vendido, %10 servicio, IVA de factura electrónica, compras e IVA pagado.
             </CardContent>
           </Card>
         </Link>

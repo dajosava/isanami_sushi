@@ -7,8 +7,10 @@ export type ReporteContadorMensual = {
   };
   ventas: {
     total_vendido: number;
+    servicio_10: number;
     iva_cobrado: number;
     num_facturas: number;
+    num_facturas_iva: number;
   };
   compras: {
     total_comprado: number;
@@ -62,8 +64,10 @@ export function parseReporteContadorMensual(raw: unknown): ReporteContadorMensua
     },
     ventas: {
       total_vendido: num(ventas.total_vendido),
+      servicio_10: num(ventas.servicio_10),
       iva_cobrado: num(ventas.iva_cobrado),
       num_facturas: num(ventas.num_facturas),
+      num_facturas_iva: num(ventas.num_facturas_iva),
     },
     compras: {
       total_comprado: num(compras.total_comprado),

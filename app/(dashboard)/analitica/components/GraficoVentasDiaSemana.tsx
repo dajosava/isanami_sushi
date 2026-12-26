@@ -12,6 +12,7 @@ import {
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { formatColon } from "@/lib/utils";
 import type { VentaDiaSemana } from "../lib/types";
+import { COLOR_BARRAS_SEMANA, COLOR_GRID } from "../lib/colores-grafico";
 
 const NOMBRES = ["Dom", "Lun", "Mar", "Mie", "Jue", "Vie", "Sab"];
 
@@ -40,11 +41,11 @@ export function GraficoVentasDiaSemana({
         ) : (
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={chartData}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#e4e0d3" />
+              <CartesianGrid strokeDasharray="3 3" stroke={COLOR_GRID} />
               <XAxis dataKey="etiqueta" tick={{ fontSize: 11 }} />
               <YAxis tick={{ fontSize: 11 }} />
               <Tooltip formatter={(v) => formatColon(Number(v))} />
-              <Bar dataKey="total" fill="#71914a" radius={[4, 4, 0, 0]} />
+              <Bar dataKey="total" fill={COLOR_BARRAS_SEMANA} radius={[4, 4, 0, 0]} />
             </BarChart>
           </ResponsiveContainer>
         )}

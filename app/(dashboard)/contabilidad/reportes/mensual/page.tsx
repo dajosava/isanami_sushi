@@ -5,6 +5,7 @@ import {
   hoyEnCostaRica,
   parseReporteContadorMensual,
 } from "@/lib/contabilidad/reportes-contador";
+import { aplicarVentasRealesReporteMensual } from "@/lib/contabilidad/reporte-mensual-ventas";
 
 export default async function ReporteContadorMensualPage({
   searchParams,
@@ -30,12 +31,15 @@ export default async function ReporteContadorMensualPage({
     console.error("[reporte mensual contador]", error.message);
   }
 
-  const reporte = parseReporteContadorMensual(data);
+  const parsed = parseReporteContadorMensual(data);
+  const reporte = parsed ? await aplicarVentasRealesReporteMensual(parsed) : null;
 
   return (
     <div>
       <h1 className="mb-2 font-display text-2xl">Reporte mensual — contador</h1>
-      <p className="mb-6 text-sm text-washi-50/80">IVA en ventas y compras del mes.</p>
+      <p className="mb-6 text-sm text-washi-50/80">
+        Servicio 10%, IVA de factura electrónica y compras del mes.
+      </p>
       <ReporteContadorMensualView reporte={reporte} anio={anioOk} mes={mesOk} />
     </div>
   );

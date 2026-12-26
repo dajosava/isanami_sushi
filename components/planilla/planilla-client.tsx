@@ -441,7 +441,7 @@ export function PlanillaClient({
             <CardTitle>Registros</CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
-            <div className="flex flex-wrap items-end gap-2">
+            <div className="isanami-sticky-filtros -mx-1 flex flex-wrap items-end gap-2 rounded-md bg-[var(--panel-body-bg)] px-1 py-2">
               <div>
                 <label className="mb-1 block text-sm font-medium text-sumi-800">Desde</label>
                 <Input

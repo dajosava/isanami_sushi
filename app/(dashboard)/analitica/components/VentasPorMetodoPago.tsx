@@ -11,8 +11,7 @@ import {
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { formatColon } from "@/lib/utils";
 import type { PagoMetodo } from "../lib/types";
-
-const COLORES = ["#71914a", "#2c4a63", "#c94b66", "#8fae5d"];
+import { COLORES_TIERRA } from "../lib/colores-grafico";
 
 export function VentasPorMetodoPago({
   datos,
@@ -36,7 +35,7 @@ export function VentasPorMetodoPago({
             <PieChart>
               <Pie data={datos} dataKey="total" nameKey="metodo" cx="50%" cy="50%" outerRadius={80}>
                 {datos.map((_, i) => (
-                  <Cell key={i} fill={COLORES[i % COLORES.length]} />
+                  <Cell key={i} fill={COLORES_TIERRA[i % COLORES_TIERRA.length]} />
                 ))}
               </Pie>
               <Tooltip formatter={(v) => formatColon(Number(v))} />

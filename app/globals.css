@@ -315,6 +315,13 @@ body {
   color: #ffffff;
 }
 
+/* Filtros de periodo/búsqueda: quedan fijos bajo la barra superior al hacer scroll */
+.isanami-sticky-filtros {
+  position: sticky;
+  top: 3.5rem;
+  z-index: 20;
+}
+
 /* Título de sección con kanji + línea dorada */
 .isanami-section-title {
   display: flex;

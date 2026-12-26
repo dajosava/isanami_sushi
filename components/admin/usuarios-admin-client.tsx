@@ -364,16 +364,16 @@ export function UsuariosAdminClient({
                         className={`border-b border-washi-200 ${editando ? "bg-vermillion/5" : ""}`}
                       >
                         <td className="px-3 py-2 font-medium">{u.nombre}</td>
-                        <td className="px-3 py-2">
-                          <Badge tono="info">{u.rol}</Badge>
-                        </td>
+                        <td className="px-3 py-2 capitalize">{u.rol}</td>
                         <td className="px-3 py-2 text-xs text-sumi-700">
                           {nMods} módulo{nMods === 1 ? "" : "s"}
                         </td>
                         <td className="px-3 py-2">
-                          <Badge tono={u.activo ? "exito" : "neutro"}>
-                            {u.activo ? "Activo" : "Inactivo"}
-                          </Badge>
+                          {u.activo ? (
+                            "Activo"
+                          ) : (
+                            <Badge tono="peligro">Inactivo</Badge>
+                          )}
                         </td>
                         <td className="px-3 py-2">
                           <div className="flex flex-wrap items-center gap-2">

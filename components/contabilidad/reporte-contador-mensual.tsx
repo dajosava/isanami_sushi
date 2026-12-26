@@ -44,7 +44,10 @@ export function ReporteContadorMensualView({
 
   return (
     <div className="space-y-6">
-      <form onSubmit={aplicar} className="flex flex-wrap items-end gap-3">
+      <form
+        onSubmit={aplicar}
+        className="isanami-sticky-filtros -mx-1 flex flex-wrap items-end gap-3 rounded-lg bg-sumi-2/95 px-1 py-2 backdrop-blur-md"
+      >
         <div>
           <label className="mb-1 block text-sm font-medium text-sumi-800">Año</label>
           <Input name="anio" type="number" min={2000} max={2100} defaultValue={anio} className="w-28" />
@@ -58,7 +61,7 @@ export function ReporteContadorMensualView({
         </Button>
         <a
           href={exportUrl}
-          className="rounded-md border border-gold/35 bg-washi/90 px-4 py-2 text-sm font-medium text-ink hover:bg-washi"
+          className="rounded-md border border-gold/35 bg-washi/90 px-4 py-2 text-sm font-medium !text-ink hover:bg-washi hover:!text-ink"
         >
           Exportar CSV
         </a>
@@ -68,7 +71,9 @@ export function ReporteContadorMensualView({
       </form>
 
       {!reporte ? (
-        <p className="text-sm text-washi-50/80">No se pudo cargar el reporte. ¿Aplicaste la migración 0030?</p>
+        <p className="text-sm text-washi-50/80">
+          No se pudo cargar el reporte. ¿Aplicaste las migraciones 0030 y 0056?
+        </p>
       ) : (
         <>
           <p className="text-sm text-washi-50/80">
@@ -91,8 +96,13 @@ export function ReporteContadorMensualView({
               <CardContent>
                 <dl>
                   {fila({ label: "Total vendido", value: formatColon(reporte.ventas.total_vendido) })}
+                  {fila({ label: "%10 Servicio", value: formatColon(reporte.ventas.servicio_10) })}
                   {fila({ label: "IVA cobrado", value: formatColon(reporte.ventas.iva_cobrado) })}
                   {fila({ label: "Comprobantes", value: String(reporte.ventas.num_facturas) })}
+                  {fila({
+                    label: "Con factura electrónica",
+                    value: String(reporte.ventas.num_facturas_iva),
+                  })}
                 </dl>
               </CardContent>
             </Card>
@@ -119,14 +129,7 @@ export function ReporteContadorMensualView({
                 <dl>
                   {fila({ label: "Impuesto cobrado", value: formatColon(reporte.resultado.iva_cobrado) })}
                   {fila({ label: "Impuesto pagado (13%+1%)", value: formatColon(reporte.resultado.iva_pagado) })}
-                  {fila({
-                    label: "Diferencia aprox. Hacienda",
-                    value: formatColon(reporte.resultado.diferencia_iva),
-                  })}
                 </dl>
-                <p className="mt-3 text-xs text-sumi-600">
-                  Aproximación operativa; no sustituye la declaración formal (D-104 u otros formularios).
-                </p>
               </CardContent>
             </Card>
           </div>

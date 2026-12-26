@@ -68,7 +68,7 @@ export function InsumoForm({ unidades }: { unidades: Unidad[] }) {
   }
 
   return (
-    <Card className="mb-6">
+    <Card className="isanami-sticky-filtros mb-6 shadow-lg">
       <CardHeader>
         <CardTitle>Nuevo insumo</CardTitle>
       </CardHeader>

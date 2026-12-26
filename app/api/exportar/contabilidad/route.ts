@@ -7,6 +7,7 @@ import {
   parseReporteContadorAnual,
   parseReporteContadorMensual,
 } from "@/lib/contabilidad/reportes-contador";
+import { aplicarVentasRealesReporteMensual } from "@/lib/contabilidad/reporte-mensual-ventas";
 
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
@@ -34,20 +35,22 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
 
-    const r = parseReporteContadorMensual(data);
-    if (!r) {
+    const parsed = parseReporteContadorMensual(data);
+    if (!parsed) {
       return NextResponse.json({ error: "Respuesta inválida" }, { status: 500 });
     }
+    const r = await aplicarVentasRealesReporteMensual(parsed);
 
     const rows: Record<string, unknown>[] = [
       { seccion: "VENTAS", concepto: "Total vendido", monto: r.ventas.total_vendido },
-      { seccion: "VENTAS", concepto: "IVA cobrado", monto: r.ventas.iva_cobrado },
+      { seccion: "VENTAS", concepto: "%10 Servicio", monto: r.ventas.servicio_10 },
+      { seccion: "VENTAS", concepto: "IVA cobrado (factura electronica)", monto: r.ventas.iva_cobrado },
+      { seccion: "VENTAS", concepto: "Comprobantes con IVA", monto: r.ventas.num_facturas_iva },
       { seccion: "COMPRAS", concepto: "Total comprado", monto: r.compras.total_comprado },
       { seccion: "COMPRAS", concepto: "IVA pagado 13%", monto: r.compras.iva_compras_13 },
       { seccion: "COMPRAS", concepto: "IVA pagado 1%", monto: r.compras.iva_compras_1 },
       { seccion: "RESULTADO", concepto: "IVA cobrado", monto: r.resultado.iva_cobrado },
       { seccion: "RESULTADO", concepto: "IVA pagado", monto: r.resultado.iva_pagado },
-      { seccion: "RESULTADO", concepto: "Diferencia aprox Hacienda", monto: r.resultado.diferencia_iva },
       {
         seccion: "META",
         concepto: "Periodo",
