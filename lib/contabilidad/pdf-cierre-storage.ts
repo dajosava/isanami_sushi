@@ -9,9 +9,23 @@ import {
 } from "@/lib/contabilidad/cierre-diario-pdf";
 import { getRestauranteConfig } from "@/lib/restaurante/config";
 import { one } from "@/lib/relations";
+import { getUsuarioActual } from "@/lib/auth/usuario";
+import type { Rol } from "@/lib/auth/roles";
 
 const BUCKET = "cierres-diarios";
 const SIGNED_TTL_SEC = 60 * 60 * 24 * 7; // 7 días
+/** Mismos roles que la policy de lectura del bucket (0045). */
+const ROLES_PDF_CIERRE: Rol[] = ["admin", "gerente", "contador", "cajero"];
+
+export type PdfCierreDescarga = {
+  fecha: string;
+  nombreArchivo: string;
+  base64: string;
+};
+
+function nombrePdfCierre(fecha: string) {
+  return `cierre-diario-${fecha}.pdf`;
+}
 
 export async function cargarTurnosCierrePdf(fechaYYYYMMDD: string): Promise<TurnoCajaPdf[]> {
   const supabase = createClient();
@@ -229,7 +243,7 @@ export async function cargarIvaDetalleCierrePdf(fechaYYYYMMDD: string): Promise<
 export async function construirYGuardarPdfCierre(input: {
   cierreId: string;
   cierre: CierreDiarioPdfTotales;
-}): Promise<{ path: string; url: string | null }> {
+}): Promise<{ path: string; url: string | null; descarga: PdfCierreDescarga }> {
   const config = await getRestauranteConfig();
   const [turnos, ivaDetalle, conciliacion, servicioTotales] = await Promise.all([
     cargarTurnosCierrePdf(input.cierre.fecha),
@@ -260,7 +274,7 @@ export async function construirYGuardarPdfCierre(input: {
     conciliacion,
   });
 
-  const filename = `cierre-diario-${input.cierre.fecha}.pdf`;
+  const filename = nombrePdfCierre(input.cierre.fecha);
   const storagePath = `${input.cierre.fecha}/${filename}`;
   const admin = createServiceRoleClient();
 
@@ -289,7 +303,56 @@ export async function construirYGuardarPdfCierre(input: {
     })
     .eq("id", input.cierreId);
 
-  return { path: storagePath, url: signed?.signedUrl ?? null };
+  return {
+    path: storagePath,
+    url: signed?.signedUrl ?? null,
+    descarga: {
+      fecha: input.cierre.fecha,
+      nombreArchivo: filename,
+      base64: pdf.toString("base64"),
+    },
+  };
+}
+
+/**
+ * Último cierre diario con PDF guardado. Usa service role tras validar el rol,
+ * porque el cajero puede generar el cierre pero RLS no le deja leer la tabla.
+ */
+export async function buscarUltimoCierreConPdf(): Promise<{
+  fecha: string;
+  pdfPath: string;
+} | null> {
+  const usuario = await getUsuarioActual();
+  if (!usuario?.activo || !ROLES_PDF_CIERRE.includes(usuario.rol)) return null;
+
+  try {
+    const admin = createServiceRoleClient();
+    const { data } = await admin
+      .from("cierres_diarios")
+      .select("fecha, pdf_path")
+      .not("pdf_path", "is", null)
+      .order("fecha", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (!data?.pdf_path) return null;
+    return { fecha: String(data.fecha), pdfPath: String(data.pdf_path) };
+  } catch {
+    return null;
+  }
+}
+
+export async function leerPdfCierreGuardado(
+  fecha: string,
+  pdfPath: string
+): Promise<PdfCierreDescarga | null> {
+  const admin = createServiceRoleClient();
+  const { data, error } = await admin.storage.from(BUCKET).download(pdfPath);
+  if (error || !data) return null;
+  return {
+    fecha,
+    nombreArchivo: nombrePdfCierre(fecha),
+    base64: Buffer.from(await data.arrayBuffer()).toString("base64"),
+  };
 }
 
 export async function urlFirmadaPdfCierre(pdfPath: string): Promise<string | null> {

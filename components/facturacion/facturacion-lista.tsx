@@ -15,6 +15,27 @@ export interface ComprobanteRow {
   total_comprobante: number;
   estado: string;
   medio_pago: string;
+  pagos?: { metodo: string; monto: number }[] | null;
+}
+
+function textoMedioPago(c: ComprobanteRow) {
+  const pagos = Array.isArray(c.pagos) ? c.pagos : [];
+  const partes = pagos.filter(
+    (p) => p.metodo === "efectivo" || p.metodo === "tarjeta" || p.metodo === "sinpe"
+  );
+  if (c.medio_pago === "mixto" && partes.length >= 2) {
+    const etiqueta: Record<string, string> = {
+      efectivo: "Efectivo",
+      tarjeta: "Tarjeta",
+      sinpe: "SINPE",
+    };
+    const detalle = partes
+      .map((p) => `${etiqueta[p.metodo] ?? p.metodo} ${formatColon(Number(p.monto))}`)
+      .join(" · ");
+    return `Mixto · ${detalle}`;
+  }
+  if (c.medio_pago === "mixto") return "Mixto · sin desglose";
+  return c.medio_pago;
 }
 
 export function FacturacionLista({ comprobantes }: { comprobantes: ComprobanteRow[] }) {
@@ -37,7 +58,9 @@ export function FacturacionLista({ comprobantes }: { comprobantes: ComprobanteRo
                 <CardTitle className="truncate text-base">{c.numero_comprobante}</CardTitle>
                 <p className="mt-1 text-xs text-sumi-700">
                   {new Date(c.fecha_emision).toLocaleDateString("es-CR")} ·{" "}
-                  <span className="capitalize">{c.medio_pago}</span>
+                  <span className={c.medio_pago === "mixto" ? "" : "capitalize"}>
+                    {textoMedioPago(c)}
+                  </span>
                 </p>
               </div>
               <Badge tono={ESTADO_TONO[c.estado as keyof typeof ESTADO_TONO] ?? "neutro"}>
@@ -73,7 +96,9 @@ export function FacturacionLista({ comprobantes }: { comprobantes: ComprobanteRo
                 <td className="px-4 py-2">
                   {new Date(c.fecha_emision).toLocaleDateString("es-CR")}
                 </td>
-                <td className="px-4 py-2 capitalize">{c.medio_pago}</td>
+                <td className={`px-4 py-2 ${c.medio_pago === "mixto" ? "" : "capitalize"}`}>
+                  {textoMedioPago(c)}
+                </td>
                 <td className="px-4 py-2">{formatColon(Number(c.total_comprobante))}</td>
                 <td className="px-4 py-2">
                   <Badge tono={ESTADO_TONO[c.estado as keyof typeof ESTADO_TONO] ?? "neutro"}>

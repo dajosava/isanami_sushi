@@ -53,7 +53,7 @@ export default async function VentasPage({
   const [{ data: comprobantes }, resumen] = await Promise.all([
     supabase
       .from("facturas")
-      .select("id, numero_comprobante, fecha_emision, total_comprobante, estado, medio_pago")
+      .select("id, numero_comprobante, fecha_emision, total_comprobante, estado, medio_pago, pagos(metodo, monto)")
       .gte("fecha_emision", desdeIso)
       .lte("fecha_emision", hastaIso)
       .order("fecha_emision", { ascending: false })

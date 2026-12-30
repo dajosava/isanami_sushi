@@ -312,6 +312,9 @@ export function FormularioCobro({
 
         if (!result?.ok) {
           toast(result?.error ?? "No se pudo guardar el pago de esta persona", "peligro");
+          if (result && "comprobanteId" in result && result.comprobanteId) {
+            router.refresh();
+          }
           return;
         }
 
@@ -391,6 +394,11 @@ export function FormularioCobro({
 
         if (!result?.ok) {
           toast(result?.error ?? "No se pudo completar el cobro", "peligro");
+          if (result && "comprobanteId" in result && result.comprobanteId) {
+            startNav("Abriendo comprobante...");
+            router.push(`/ventas/${result.comprobanteId}`);
+            router.refresh();
+          }
           return;
         }
 

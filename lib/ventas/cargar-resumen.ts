@@ -21,6 +21,28 @@ export interface VentasPagoMetodo {
   transacciones: number;
 }
 
+export interface VentasMixtoParte {
+  metodo: string;
+  monto: number;
+}
+
+export interface VentasMixtoComprobante {
+  id: string;
+  numero: string;
+  total: number;
+  partes: VentasMixtoParte[];
+  sinDesglose: boolean;
+}
+
+export interface VentasMixtoResumen {
+  comprobantes: VentasMixtoComprobante[];
+  efectivo: number;
+  tarjeta: number;
+  sinpe: number;
+  sinDesglose: number;
+  error?: string;
+}
+
 export interface VentasProductoRanking {
   producto_id: string;
   nombre: string;
@@ -32,9 +54,93 @@ export interface VentasProductoRanking {
 export interface ResumenVentas {
   kpis: VentasKpis;
   pagosMetodo: VentasPagoMetodo[];
+  mixtos: VentasMixtoResumen;
   topProductos: VentasProductoRanking[];
   bajaRotacion: VentasProductoRanking[];
   error?: string;
+}
+
+const MIXTO_VACIO: VentasMixtoResumen = {
+  comprobantes: [],
+  efectivo: 0,
+  tarjeta: 0,
+  sinpe: 0,
+  sinDesglose: 0,
+};
+
+function redondear2(n: number) {
+  return Math.round((n + Number.EPSILON) * 100) / 100;
+}
+
+/** Reparte el total del comprobante entre las partes, por si el pago trae vuelto. */
+function partesAtribuidas(
+  totalComprobante: number,
+  pagos: { metodo: string; monto: number }[]
+): VentasMixtoParte[] {
+  const suma = pagos.reduce((acc, p) => acc + p.monto, 0);
+  if (suma <= 0) return [];
+  return pagos
+    .filter((p) => p.metodo === "efectivo" || p.metodo === "tarjeta" || p.metodo === "sinpe")
+    .map((p) => ({
+      metodo: p.metodo,
+      monto: redondear2(totalComprobante * (p.monto / suma)),
+    }))
+    .filter((p) => p.monto > 0);
+}
+
+async function cargarCobrosMixtos(desde: string, hasta: string): Promise<VentasMixtoResumen> {
+  const supabase = createClient();
+  const { data, error } = await supabase
+    .from("facturas")
+    .select("id, numero_comprobante, total_comprobante, medio_pago, pagos(metodo, monto)")
+    .eq("estado", "cobrada")
+    .eq("medio_pago", "mixto")
+    .gte("fecha_emision", `${desde}T00:00:00-06:00`)
+    .lte("fecha_emision", `${hasta}T23:59:59.999-06:00`)
+    .order("fecha_emision", { ascending: false });
+
+  if (error || !data) {
+    return { ...MIXTO_VACIO, error: error?.message ?? "No se pudieron cargar los cobros mixtos" };
+  }
+
+  const resumen: VentasMixtoResumen = {
+    comprobantes: [],
+    efectivo: 0,
+    tarjeta: 0,
+    sinpe: 0,
+    sinDesglose: 0,
+  };
+
+  for (const factura of data) {
+    const pagosRaw = Array.isArray(factura.pagos) ? factura.pagos : [];
+    const pagos = pagosRaw.map((p) => ({
+      metodo: String((p as { metodo?: string }).metodo ?? ""),
+      monto: Number((p as { monto?: number }).monto ?? 0),
+    }));
+    const total = Number(factura.total_comprobante ?? 0);
+    const partes = partesAtribuidas(total, pagos);
+    const sinDesglose = partes.length < 2;
+
+    resumen.comprobantes.push({
+      id: String(factura.id),
+      numero: String(factura.numero_comprobante ?? ""),
+      total,
+      partes,
+      sinDesglose,
+    });
+
+    if (sinDesglose) {
+      resumen.sinDesglose = redondear2(resumen.sinDesglose + total);
+      continue;
+    }
+    for (const parte of partes) {
+      if (parte.metodo === "efectivo") resumen.efectivo = redondear2(resumen.efectivo + parte.monto);
+      if (parte.metodo === "tarjeta") resumen.tarjeta = redondear2(resumen.tarjeta + parte.monto);
+      if (parte.metodo === "sinpe") resumen.sinpe = redondear2(resumen.sinpe + parte.monto);
+    }
+  }
+
+  return resumen;
 }
 
 function asKpis(raw: unknown): VentasKpis {
@@ -85,7 +191,7 @@ export async function cargarResumenVentas(
   const supabase = createClient();
   const canal = null;
 
-  const [kpisRes, pagosRes, topRes, bajaRes, ivaElectronica, servicio10] = await Promise.all([
+  const [kpisRes, pagosRes, topRes, bajaRes, ivaElectronica, servicio10, mixtos] = await Promise.all([
     supabase.rpc("analytics_kpis", { p_desde: desde, p_hasta: hasta, p_canal: canal }),
     supabase.rpc("analytics_pagos_metodo", { p_desde: desde, p_hasta: hasta, p_canal: canal }),
     supabase.rpc("analytics_top_productos", {
@@ -102,6 +208,7 @@ export async function cargarResumenVentas(
     }),
     sumarIvaElectronicaPeriodo(desde, hasta),
     sumarServicioPeriodo(desde, hasta),
+    cargarCobrosMixtos(desde, hasta),
   ]);
 
   const error =
@@ -114,6 +221,7 @@ export async function cargarResumenVentas(
     return {
       kpis: asKpis(null),
       pagosMetodo: [],
+      mixtos: MIXTO_VACIO,
       topProductos: [],
       bajaRotacion: [],
       error,
@@ -128,6 +236,7 @@ export async function cargarResumenVentas(
   return {
     kpis,
     pagosMetodo: asPagos(pagosRes.data),
+    mixtos,
     topProductos: asProductos(topRes.data),
     bajaRotacion: asProductos(bajaRes.data),
   };

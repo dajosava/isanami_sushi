@@ -5,8 +5,11 @@ import { createClient } from "@/lib/supabase/server";
 import { hoyCR, formatoFechaCR } from "@/lib/ventas/periodo";
 import { rangoDiaCR } from "@/lib/contabilidad/rango-dia-cr";
 import {
+  buscarUltimoCierreConPdf,
   construirYGuardarPdfCierre,
+  leerPdfCierreGuardado,
   urlFirmadaPdfCierre,
+  type PdfCierreDescarga,
 } from "@/lib/contabilidad/pdf-cierre-storage";
 import {
   cargarDesgloseCajaTurno,
@@ -17,7 +20,7 @@ import {
 } from "@/lib/contabilidad/desglose-caja-turno";
 import { LIMITES } from "@/lib/limites-campos";
 
-export type { DesgloseCajaTurno, GastoCajaItem, RetiroCajaItem };
+export type { DesgloseCajaTurno, GastoCajaItem, RetiroCajaItem, PdfCierreDescarga };
 
 function redondear2(n: number) {
   return Math.round((n + Number.EPSILON) * 100) / 100;
@@ -195,7 +198,7 @@ export async function generarCierreDiario(fecha?: string) {
   if (error) return { ok: false as const, error: error.message };
 
   try {
-    const { url } = await construirYGuardarPdfCierre({
+    const { url, descarga } = await construirYGuardarPdfCierre({
       cierreId: cierre.id,
       cierre: {
         fecha: fechaCierre,
@@ -218,6 +221,7 @@ export async function generarCierreDiario(fecha?: string) {
       ok: true as const,
       cierre,
       pdfUrl: url,
+      pdf: descarga,
     };
   } catch (e) {
     return {
@@ -227,6 +231,17 @@ export async function generarCierreDiario(fecha?: string) {
       }`,
     };
   }
+}
+
+/** Devuelve el PDF guardado del último cierre diario para descargarlo de nuevo. */
+export async function descargarUltimoPdfCierre() {
+  const ultimo = await buscarUltimoCierreConPdf();
+  if (!ultimo) {
+    return { ok: false as const, error: "No hay un PDF de cierre disponible para descargar" };
+  }
+  const pdf = await leerPdfCierreGuardado(ultimo.fecha, ultimo.pdfPath);
+  if (!pdf) return { ok: false as const, error: "No se pudo descargar el PDF del cierre" };
+  return { ok: true as const, pdf };
 }
 
 /** Abre/imprime un cierre diario anterior: URL firmada o regenera el PDF si falta. */

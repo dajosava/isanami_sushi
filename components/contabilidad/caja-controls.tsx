@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -9,16 +10,46 @@ import { useToast } from "@/components/ui/toast";
 import {
   abrirTurnoCaja,
   cerrarTurnoCaja,
+  descargarUltimoPdfCierre,
   generarCierreDiario,
   obtenerDesgloseCajaTurno,
   registrarRetiroCaja,
   type DesgloseCajaTurno,
+  type PdfCierreDescarga,
 } from "@/actions/cierres.actions";
 import { labelCategoriaGasto } from "@/lib/compras/categorias";
 import { LIMITES } from "@/lib/limites-campos";
 import { formatColon, formatFechaHoraCR } from "@/lib/utils";
 
-export function CajaControls({ turnoAbiertoId }: { turnoAbiertoId: string | null }) {
+function descargarPdf(pdf: PdfCierreDescarga) {
+  const binario = atob(pdf.base64);
+  const bytes = new Uint8Array(binario.length);
+  for (let i = 0; i < binario.length; i++) bytes[i] = binario.charCodeAt(i);
+
+  const url = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
+  const enlace = document.createElement("a");
+  enlace.href = url;
+  enlace.download = pdf.nombreArchivo;
+  enlace.style.display = "none";
+  document.body.appendChild(enlace);
+  enlace.click();
+  enlace.remove();
+  // Dar tiempo a que el navegador inicie la descarga antes de liberar el archivo.
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+function fechaCorta(fecha: string) {
+  const [anio, mes, dia] = fecha.split("-");
+  return `${dia}/${mes}/${anio}`;
+}
+
+export function CajaControls({
+  turnoAbiertoId,
+  fechaUltimoCierre = null,
+}: {
+  turnoAbiertoId: string | null;
+  fechaUltimoCierre?: string | null;
+}) {
   const router = useRouter();
   const { toast } = useToast();
   const [pending, startTransition] = useTransition();
@@ -28,6 +59,8 @@ export function CajaControls({ turnoAbiertoId }: { turnoAbiertoId: string | null
   const [motivoRetiro, setMotivoRetiro] = useState("");
   const [desglose, setDesglose] = useState<DesgloseCajaTurno | null>(null);
   const [cargandoDesglose, setCargandoDesglose] = useState(false);
+  const [pdfGenerado, setPdfGenerado] = useState<PdfCierreDescarga | null>(null);
+  const fechaDescarga = pdfGenerado?.fecha ?? fechaUltimoCierre;
 
   const cargarDesglose = useCallback(async (turnoId: string) => {
     setCargandoDesglose(true);
@@ -135,8 +168,29 @@ export function CajaControls({ turnoAbiertoId }: { turnoAbiertoId: string | null
         toast(result.error, "peligro");
         return;
       }
-      toast("Cierre diario generado. PDF guardado.", "exito");
+      setPdfGenerado(result.pdf);
+      try {
+        descargarPdf(result.pdf);
+        toast("Cierre diario generado. PDF guardado y descargado.", "exito");
+      } catch {
+        toast("Cierre diario guardado. Usá «Descargar PDF» para obtener el archivo.", "info");
+      }
       router.refresh();
+    });
+  }
+
+  function descargarCierre() {
+    if (pdfGenerado) {
+      descargarPdf(pdfGenerado);
+      return;
+    }
+    startTransition(async () => {
+      const result = await descargarUltimoPdfCierre();
+      if (!result.ok) {
+        toast(result.error, "peligro");
+        return;
+      }
+      descargarPdf(result.pdf);
     });
   }
 
@@ -344,7 +398,8 @@ export function CajaControls({ turnoAbiertoId }: { turnoAbiertoId: string | null
         </CardHeader>
         <CardContent className="space-y-3">
           <p className="text-sm text-sumi-700">
-            Requiere caja cerrada. Genera el resumen del día y guarda un PDF.
+            Requiere caja cerrada. Genera el resumen del día, guarda el PDF y lo descarga en este
+            dispositivo.
           </p>
           <Button
             type="button"
@@ -356,6 +411,23 @@ export function CajaControls({ turnoAbiertoId }: { turnoAbiertoId: string | null
           </Button>
           {turnoAbiertoId ? (
             <p className="text-xs text-sumi-700">Cerrá el turno abierto para habilitar esta opción.</p>
+          ) : null}
+          {fechaDescarga ? (
+            <div className="space-y-2 border-t border-washi-200 pt-3">
+              <p className="text-xs text-sumi-700">
+                Último cierre guardado: {fechaCorta(fechaDescarga)}
+              </p>
+              <Button
+                type="button"
+                variant="secondary"
+                className="inline-flex items-center gap-1.5"
+                disabled={pending}
+                onClick={descargarCierre}
+              >
+                <Download size={16} aria-hidden />
+                Descargar PDF
+              </Button>
+            </div>
           ) : null}
         </CardContent>
       </Card>

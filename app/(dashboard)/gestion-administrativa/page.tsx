@@ -3,6 +3,7 @@ import { SectionTitle } from "@/components/ui/section-title";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { CajaControls } from "@/components/contabilidad/caja-controls";
 import { cargarDesgloseCajaTurno } from "@/lib/contabilidad/desglose-caja-turno";
+import { buscarUltimoCierreConPdf } from "@/lib/contabilidad/pdf-cierre-storage";
 import { formatColon, formatFechaHoraCR } from "@/lib/utils";
 import { one } from "@/lib/relations";
 
@@ -17,9 +18,10 @@ export default async function GestionAdministrativaPage() {
     .limit(1)
     .maybeSingle();
 
-  const desglose = turnoAbierto
-    ? await cargarDesgloseCajaTurno(turnoAbierto.id)
-    : null;
+  const [desglose, ultimoCierre] = await Promise.all([
+    turnoAbierto ? cargarDesgloseCajaTurno(turnoAbierto.id) : null,
+    buscarUltimoCierreConPdf(),
+  ]);
 
   return (
     <div>
@@ -90,7 +92,10 @@ export default async function GestionAdministrativaPage() {
         </Card>
       )}
 
-      <CajaControls turnoAbiertoId={turnoAbierto?.id ?? null} />
+      <CajaControls
+        turnoAbiertoId={turnoAbierto?.id ?? null}
+        fechaUltimoCierre={ultimoCierre?.fecha ?? null}
+      />
     </div>
   );
 }

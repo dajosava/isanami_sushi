@@ -1,13 +1,7 @@
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { MediosPagoTabla } from "@/components/ventas/medios-pago-tabla";
 import { formatColon } from "@/lib/utils";
 import type { ResumenVentas } from "@/lib/ventas/cargar-resumen";
-
-const METODO_LABEL: Record<string, string> = {
-  efectivo: "Efectivo",
-  tarjeta: "Tarjeta",
-  sinpe: "SINPE",
-  mixto: "Mixto",
-};
 
 function RankingTabla({
   titulo,
@@ -61,7 +55,7 @@ function RankingTabla({
 }
 
 export function VentasResumen({ resumen }: { resumen: ResumenVentas }) {
-  const { kpis, pagosMetodo, topProductos, bajaRotacion, error } = resumen;
+  const { kpis, pagosMetodo, mixtos, topProductos, bajaRotacion, error } = resumen;
 
   const kpisUi = [
     { label: "Ventas totales", value: formatColon(kpis.ingresos_brutos) },
@@ -106,29 +100,13 @@ export function VentasResumen({ resumen }: { resumen: ResumenVentas }) {
           {pagosMetodo.length === 0 ? (
             <p className="p-4 text-sm text-sumi-700">Sin pagos en el periodo.</p>
           ) : (
-            <table className="isanami-table w-full text-sm">
-              <thead>
-                <tr>
-                  <th className="px-4 py-2 text-left">Método</th>
-                  <th className="px-4 py-2 text-right">Transacciones</th>
-                  <th className="px-4 py-2 text-right">Total</th>
-                </tr>
-              </thead>
-              <tbody>
-                {pagosMetodo.map((p) => (
-                  <tr key={p.metodo}>
-                    <td className="px-4 py-2 font-medium">
-                      {METODO_LABEL[p.metodo] ?? p.metodo}
-                    </td>
-                    <td className="px-4 py-2 text-right tabular-nums">{p.transacciones}</td>
-                    <td className="px-4 py-2 text-right tabular-nums">
-                      {formatColon(p.total)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <MediosPagoTabla pagosMetodo={pagosMetodo} mixtos={mixtos} />
           )}
+          {pagosMetodo.length === 0 && mixtos.error ? (
+            <p className="border-t border-washi-200 px-4 py-3 text-sm text-sumi-700">
+              No se pudo cargar el desglose de los cobros mixtos: {mixtos.error}
+            </p>
+          ) : null}
         </CardContent>
       </Card>
 

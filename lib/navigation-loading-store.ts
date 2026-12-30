@@ -250,6 +250,7 @@ export function esNavegacionInterna(anchor: HTMLAnchorElement, pathname: string)
   const href = anchor.getAttribute("href");
   if (!href || href.startsWith("#") || anchor.target === "_blank") return false;
   if (href.startsWith("mailto:") || href.startsWith("tel:")) return false;
+  if (anchor.hasAttribute("download") || href.startsWith("blob:")) return false;
 
   try {
     const destino = new URL(href, window.location.origin);

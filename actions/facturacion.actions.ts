@@ -114,26 +114,29 @@ async function aplicarFacturaElectronica(comprobanteId: string) {
 async function guardarDesgloseMixto(
   comprobanteId: string,
   partes: PartePagoMixtoInput[]
-): Promise<void> {
+): Promise<string | null> {
   const validas = partes.filter((p) => p.monto > 0 && p.metodo !== ("mixto" as string));
-  if (validas.length === 0) return;
+  if (validas.length < 2) {
+    return "El pago mixto necesita al menos dos medios con monto";
+  }
 
   const supabase = createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  // Reemplaza el pago unico "mixto" por el desglose (efectivo/tarjeta/sinpe).
+  // Va por RPC porque pagos no permite insertar ni borrar directo desde la app.
+  const { error } = await supabase.rpc("guardar_desglose_pago_mixto", {
+    p_factura_id: comprobanteId,
+    p_partes: validas.map((p) => ({ metodo: p.metodo, monto: Number(p.monto) })),
+  });
 
-  // Reemplaza el pago unico "mixto" por el desglose (efectivo/tarjeta/sinpe)
-  // para que el cierre diario pueda cuadrar ventas vs medios de pago.
-  await supabase.from("pagos").delete().eq("factura_id", comprobanteId);
-  await supabase.from("pagos").insert(
-    validas.map((p) => ({
-      factura_id: comprobanteId,
-      metodo: p.metodo,
-      monto: Number(p.monto),
-      recibido_por: user?.id ?? null,
-    }))
-  );
+  if (!error) return null;
+  if (/guardar_desglose_pago_mixto|schema cache|does not exist/i.test(error.message)) {
+    return "Falta aplicar la migración 0058 en Supabase para guardar el desglose del pago mixto.";
+  }
+  return error.message;
+}
+
+function errorDesgloseMixto(detalle: string) {
+  return `El cobro quedó registrado, pero no se guardó cómo se compone el pago mixto: ${detalle}`;
 }
 
 async function construirTicket(input: {
@@ -226,8 +229,16 @@ export async function crearComprobante(input: CrearComprobanteInput) {
     if (comprobanteId && input.facturaElectronica) {
       await aplicarFacturaElectronica(comprobanteId);
     }
-    if (comprobanteId && input.medioPago === "mixto" && input.desgloseMixto?.length) {
-      await guardarDesgloseMixto(comprobanteId, input.desgloseMixto);
+    if (comprobanteId && input.medioPago === "mixto") {
+      const errorDesglose = await guardarDesgloseMixto(
+        comprobanteId,
+        input.desgloseMixto ?? []
+      );
+      if (errorDesglose) {
+        await liberarMesaSiPedidoCerrado(input.pedidoId);
+        revalidateCobro(input.pedidoId, comprobanteId);
+        return { ok: false as const, error: errorDesgloseMixto(errorDesglose), comprobanteId };
+      }
     }
     await liberarMesaSiPedidoCerrado(input.pedidoId);
     revalidateCobro(input.pedidoId, comprobanteId);
@@ -344,8 +355,15 @@ export async function crearComprobanteParcial(input: {
       }
     }
 
-    if (input.medioPago === "mixto" && input.desgloseMixto?.length) {
-      await guardarDesgloseMixto(comprobanteId, input.desgloseMixto);
+    if (input.medioPago === "mixto") {
+      const errorDesglose = await guardarDesgloseMixto(
+        comprobanteId,
+        input.desgloseMixto ?? []
+      );
+      if (errorDesglose) {
+        revalidateCobro(input.pedidoId, comprobanteId);
+        return { ok: false as const, error: errorDesgloseMixto(errorDesglose), comprobanteId };
+      }
     }
 
     const { data: pedido } = await supabase
