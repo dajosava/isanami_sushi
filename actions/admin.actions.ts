@@ -179,6 +179,54 @@ export async function cambiarContrasenaUsuario(input: {
   return { ok: true as const };
 }
 
+/** Admin elimina la cuenta. El historial de ventas se conserva sin el nombre. */
+export async function eliminarUsuario(usuarioId: string) {
+  const auth = await requireAdmin();
+  if (!auth.ok) return { ok: false as const, error: auth.error };
+
+  if (!usuarioId) return { ok: false as const, error: "Usuario no válido" };
+  if (usuarioId === auth.userId) {
+    return { ok: false as const, error: "No puedes eliminar tu propia cuenta" };
+  }
+
+  const admin = createServiceRoleClient();
+  const { data: objetivo } = await admin
+    .from("usuarios")
+    .select("id, nombre, rol, activo")
+    .eq("id", usuarioId)
+    .maybeSingle();
+
+  if (!objetivo) return { ok: false as const, error: "Usuario no encontrado" };
+
+  if (objetivo.rol === "admin" && objetivo.activo) {
+    const { count } = await admin
+      .from("usuarios")
+      .select("id", { count: "exact", head: true })
+      .eq("rol", "admin")
+      .eq("activo", true);
+    if ((count ?? 0) <= 1) {
+      return { ok: false as const, error: "Debe quedar al menos un administrador activo" };
+    }
+  }
+
+  const { error } = await admin.auth.admin.deleteUser(usuarioId);
+  if (error) {
+    if (/foreign key|violates|restrict|still referenced|Database error deleting user/i.test(error.message)) {
+      return {
+        ok: false as const,
+        error:
+          "No se pudo eliminar porque este usuario tiene historial. Aplicá la migración 0059 en Supabase e intentá de nuevo.",
+      };
+    }
+    return { ok: false as const, error: error.message };
+  }
+
+  revalidatePath("/admin/usuarios");
+  revalidatePath("/planilla");
+  revalidatePath("/asistencia");
+  return { ok: true as const };
+}
+
 const productoSchema = z.object({
   id: z.string().uuid().optional(),
   nombre: z.string().trim().min(2).max(LIMITES.productoNombre),

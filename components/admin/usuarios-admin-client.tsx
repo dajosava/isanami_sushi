@@ -6,6 +6,7 @@ import {
   actualizarUsuario,
   cambiarContrasenaUsuario,
   crearUsuario,
+  eliminarUsuario,
 } from "@/actions/admin.actions";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -15,6 +16,7 @@ import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/components/ui/toast";
 import { LoadingOverlay } from "@/components/ui/page-loader";
 import { EditIconButton } from "@/components/ui/edit-icon-button";
+import { Trash2 } from "lucide-react";
 import type { Rol } from "@/lib/auth/roles";
 import {
   MODULOS_APP,
@@ -231,6 +233,29 @@ export function UsuariosAdminClient({
     });
   }
 
+  function eliminar(u: Usuario) {
+    if (u.id === usuarioActualId) {
+      toast("No puedes eliminar tu propia cuenta", "peligro");
+      return;
+    }
+
+    const ok = window.confirm(
+      `¿Eliminar a ${u.nombre}? Se quita el acceso. Los pedidos y cobros se conservan, sin el nombre de esta persona.`
+    );
+    if (!ok) return;
+
+    startTransition(async () => {
+      const result = await eliminarUsuario(u.id);
+      if (!result.ok) {
+        toast(result.error, "peligro");
+        return;
+      }
+      toast("Usuario eliminado", "exito");
+      if (editId === u.id) cancelarEdicion();
+      router.refresh();
+    });
+  }
+
   function toggleActivoRapido(u: Usuario) {
     if (u.id === usuarioActualId && u.activo) {
       toast("No puedes desactivar tu propia cuenta", "peligro");
@@ -394,6 +419,20 @@ export function UsuariosAdminClient({
                               disabled={u.id === usuarioActualId && u.activo}
                             >
                               {u.activo ? "Desactivar" : "Reactivar"}
+                            </button>
+                            <button
+                              type="button"
+                              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-umeboshi-500 transition hover:bg-umeboshi-500/10 disabled:cursor-not-allowed disabled:opacity-40"
+                              onClick={() => eliminar(u)}
+                              disabled={pending || u.id === usuarioActualId}
+                              title={
+                                u.id === usuarioActualId
+                                  ? "No puedes eliminar tu propia cuenta"
+                                  : `Eliminar ${u.nombre}`
+                              }
+                              aria-label={`Eliminar ${u.nombre}`}
+                            >
+                              <Trash2 size={15} strokeWidth={2} aria-hidden />
                             </button>
                           </div>
                         </td>
